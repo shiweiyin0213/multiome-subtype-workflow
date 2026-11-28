@@ -9,26 +9,41 @@ nuclei ("sweep") with clusters built only on deep nuclei on the SAME PCs ("floor
 from marker panels measured in deep nuclei only, and (d) transfers labels to shallow nuclei by kNN with a confidence tier.
 
 counts-dir: rna_counts.mtx.gz (genes x cells), rna_genes.txt, rna_cells.txt (written by integrate_broad.R)
-lineage_panels.tsv: columns lineage, gene  (see assets/example_lineage_panels_mouse.tsv)
+lineage_panels.tsv: columns lineage, gene. Alternatively, supply --reference-plan from select_references.py.
 Outputs: depth_pc_correlation.tsv, depth_neighbours.tsv, sweep_vs_floor.tsv, cluster_lineage_calls.tsv,
          broad_labels.tsv (cell, cluster, lineage, evidence_tier, knn_confidence), run_log.txt
 """
-import argparse, os, sys
+import argparse, json, os, sys
+from pathlib import Path
 import numpy as np, pandas as pd, scipy.sparse as sp, scipy.io as sio
 from scipy.stats import spearmanr
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import subtype_core as core
 
 ap = argparse.ArgumentParser()
-for k in ["pca", "meta", "counts-dir", "panels", "out"]: ap.add_argument(f"--{k}", required=True)
+for k in ["pca", "meta", "counts-dir", "out"]: ap.add_argument(f"--{k}", required=True)
+ap.add_argument("--panels", type=Path, help="Explicit tissue- and species-matched TSV, overrides the plan's panel")
+ap.add_argument("--reference-plan", type=Path, help="Choose the example panel from a saved species/reference plan")
 ap.add_argument("--deep", type=int, default=1000); ap.add_argument("--shallow", type=int, default=500)
 ap.add_argument("--k", type=int, default=20); ap.add_argument("--res", default="0.1,0.2,0.3,0.5,0.8,1.0")
 ap.add_argument("--score", choices=["detect", "expr"], default="detect",
                 help="detect: fraction of nuclei detecting >= half the panel (sparse data); expr: mean z-scored expression (deep data)")
 ap.add_argument("--use-res", type=float, default=None, help="resolution for lineage calls (default: largest with no depth_defined cluster)")
-a = ap.parse_args(); os.makedirs(a.out, exist_ok=True)
+a = ap.parse_args()
+if a.panels is None:
+    if not a.reference_plan:
+        ap.error("Provide --panels or --reference-plan")
+    with a.reference_plan.open() as handle:
+        plan = json.load(handle)
+    if not plan.get("example_panel") or plan.get("species") not in {"human", "mouse"}:
+        ap.error("No panel is registered for this species and tissue. Supply --panels.")
+    a.panels = Path(__file__).resolve().parents[1] / plan["example_panel"]
+if not a.panels.is_file():
+    ap.error(f"Missing lineage panel: {a.panels}")
+os.makedirs(a.out, exist_ok=True)
 logf = open(f"{a.out}/run_log.txt", "a")
 def log(*m): s = " ".join(map(str, m)); print(s, flush=True); logf.write(s + "\n")
+log("lineage panel", str(a.panels))
 
 P = pd.read_csv(a.pca, sep="\t", index_col=0); M = pd.read_csv(a.meta, sep="\t", index_col=0).loc[P.index]
 Z = P.values; nf = M.nFeature_RNA.values; deep = nf >= a.deep; shallow = nf < a.shallow
@@ -84,7 +99,13 @@ X = sio.mmread(f"{a.counts_dir}/rna_counts.mtx.gz").tocsr().T.tocsr()
 genes = pd.Index([l.strip() for l in open(f"{a.counts_dir}/rna_genes.txt")]); cells = [l.strip() for l in open(f"{a.counts_dir}/rna_cells.txt")]
 pos = pd.Series(np.arange(len(cells)), index=cells).reindex(P.index); assert pos.notna().all(), "counts and PCA cells differ"
 X = X[pos.values.astype(int)]; DET = (X > 0)
-PN = pd.read_csv(a.panels, sep="\t"); PN = PN[PN.gene.isin(genes)]
+PN = pd.read_csv(a.panels, sep="\t")
+covered = PN.gene.isin(genes)
+coverage = PN.assign(present=covered).groupby("lineage").present.agg(["sum", "size"])
+coverage.rename(columns={"sum": "genes_present", "size": "genes_requested"}).to_csv(f"{a.out}/panel_coverage.tsv", sep="\t")
+if not covered.any():
+    raise ValueError("No panel genes matched RNA features. Check species and gene identifiers.")
+PN = PN[covered]
 hit = {}
 if a.score == "detect":
     for lin, g in PN.groupby("lineage"):

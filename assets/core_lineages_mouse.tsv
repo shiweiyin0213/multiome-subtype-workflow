@@ -1,0 +1,62 @@
+lineage	gene
+T cell	Cd3d
+T cell	Cd3e
+T cell	Cd3g
+T cell	Trac
+T cell	Trbc1
+B cell	Cd79a
+B cell	Cd79b
+B cell	Ms4a1
+B cell	Cd19
+B cell	Pax5
+Plasma cell	Mzb1
+Plasma cell	Jchain
+Plasma cell	Sdc1
+Plasma cell	Tnfrsf17
+NK-like lymphoid	Ncr1
+NK-like lymphoid	Klrd1
+NK-like lymphoid	Klrb1c
+NK-like lymphoid	Klrk1
+Myeloid	Lst1
+Myeloid	Csf1r
+Myeloid	Fcer1g
+Myeloid	Aif1
+Myeloid	C1qa
+Granulocytic	Csf3r
+Granulocytic	Ly6g
+Granulocytic	S100a8
+Granulocytic	Cxcr2
+Mast cell	Kit
+Mast cell	Cpa3
+Mast cell	Hdc
+Mast cell	Ms4a2
+Mast cell	Tpsb2
+Endothelial	Pecam1
+Endothelial	Cdh5
+Endothelial	Vwf
+Endothelial	Cldn5
+Endothelial	Kdr
+Mural or vascular muscle	Rgs5
+Mural or vascular muscle	Pdgfrb
+Mural or vascular muscle	Notch3
+Mural or vascular muscle	Myh11
+Mural or vascular muscle	Tagln
+Matrix-producing stromal	Dcn
+Matrix-producing stromal	Lum
+Matrix-producing stromal	Col1a1
+Matrix-producing stromal	Col1a2
+Matrix-producing stromal	Col3a1
+Epithelial	Epcam
+Epithelial	Krt8
+Epithelial	Krt18
+Epithelial	Krt19
+Epithelial	Cdh1
+Erythroid	Hba-a1
+Erythroid	Hba-a2
+Erythroid	Hbb-bs
+Erythroid	Alas2
+Erythroid	Slc4a1
+Platelet or megakaryocytic	Ppbp
+Platelet or megakaryocytic	Pf4
+Platelet or megakaryocytic	Itga2b
+Platelet or megakaryocytic	Gp9

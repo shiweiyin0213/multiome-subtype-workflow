@@ -1,7 +1,8 @@
 # Module 0b: per-library QC after CellBender (Liu et al. 2026 qc_clustering_integrated.Rmd, generalised).
 #
 # Rscript qc_library.R --h5 cellbender_filtered.h5 --sample S --out OUT \
-#   [--species mouse|human] [--min-features 200] [--min-cells 3] [--max-mt 10] \
+#   [--species auto|mouse|human] [--input-kind cellbender|10x] [--python python3] \
+#   [--min-features 200] [--min-cells 3] [--max-mt 10] \
 #   [--bam possorted_genome_bam.bam] [--rescue-genes Hba-a1,Hbb-bs] [--cores 8]
 #
 # Steps: CreateSeuratObject(min.cells, min.features) -> percent.mt / percent.rbc filter mt < max-mt ->
@@ -15,13 +16,27 @@ a <- commandArgs(TRUE); get <- function(k, d = NULL) { i <- match(paste0("--", k
 h5 <- get("h5"); sample <- get("sample"); out <- get("out")
 stopifnot(!is.null(h5), !is.null(sample), !is.null(out), file.exists(h5))
 if (startsWith(normalizePath(out, mustWork = FALSE), normalizePath("~"))) stop("OUT is inside home; use a work/scratch path")
-species <- get("species", "mouse"); min_feat <- as.numeric(get("min-features", 200)); min_cells <- as.numeric(get("min-cells", 3))
+min_feat <- as.numeric(get("min-features", 200)); min_cells <- as.numeric(get("min-cells", 3))
 max_mt <- as.numeric(get("max-mt", 10)); bam <- get("bam"); cores <- as.integer(get("cores", 8))
 rescue <- if (is.null(get("rescue-genes"))) character(0) else strsplit(get("rescue-genes"), ",")[[1]]
 dir.create(out, recursive = TRUE, showWarnings = FALSE); set.seed(42)
-mt_pat <- if (species == "mouse") "^mt-" else "^MT-"; rbc_pat <- if (species == "mouse") "^Hb[ab]-" else "^HB[AB][0-9]"
+input_kind <- match.arg(get("input-kind", "cellbender"), c("cellbender", "10x"))
+script_arg <- grep("^--file=", commandArgs(FALSE), value = TRUE)
+script_dir <- dirname(normalizePath(sub("^--file=", "", script_arg)))
+router <- file.path(script_dir, "..", "select_references.py")
+species <- system2(get("python", "python3"),
+                   shQuote(c(router, "--h5", h5, "--species", get("species", "auto"),
+                             "--out", file.path(out, "species.json"), "--print-species")), stdout = TRUE)
+if (!is.null(attr(species, "status")) || length(species) != 1 || !species %in% c("human", "mouse"))
+  stop("RNA species could not be resolved. See the species check above.")
+mt_pat <- if (species == "mouse") "^mt-" else "^MT-"
+rbc_pat <- if (species == "mouse") "^Hb[ab]-" else "^HB(A1|A2|B|D|E1|G1|G2|M|Q1|Z)$"
 
-m <- scCustomize::Read_CellBender_h5_Mat(file_name = h5)
+m <- if (input_kind == "cellbender") scCustomize::Read_CellBender_h5_Mat(file_name = h5) else Seurat::Read10X_h5(h5)
+if (is.list(m)) {
+  if (!"Gene Expression" %in% names(m)) stop("No unique Gene Expression matrix for RNA QC.")
+  m <- m[["Gene Expression"]]
+}
 x <- CreateSeuratObject(counts = m, min.cells = min_cells, min.features = min_feat, project = sample)
 x <- PercentageFeatureSet(x, pattern = mt_pat, col.name = "percent.mt")
 x <- PercentageFeatureSet(x, pattern = rbc_pat, col.name = "percent.rbc")
@@ -55,7 +70,9 @@ if (!is.null(bam)) {
 }
 md <- x[[]]; md$barcode <- colnames(x)
 con <- gzfile(file.path(out, "qc_barcodes.tsv.gz"), "wt"); write.table(md, con, sep = "\t", quote = FALSE, row.names = FALSE); close(con)
-s <- data.frame(sample = sample, cellbender_barcodes = n_in, after_min_features = n_created, after_mt = ncol(x),
+s <- data.frame(sample = sample, species = species, input_kind = input_kind, input_barcodes = n_in,
+                cellbender_barcodes = if (input_kind == "cellbender") n_in else NA_integer_,
+                after_min_features = n_created, after_mt = ncol(x),
                 doublets = sum(x$scDblFinder.class == "doublet"), damaged = sum(x$cell_status == "damaged_cell"),
                 empty = sum(x$cell_status == "empty_droplet"), median_genes = median(x$nFeature_RNA), median_mt = median(x$percent.mt))
 write.table(s, file.path(out, "qc_summary.tsv"), sep = "\t", quote = FALSE, row.names = FALSE); print(s)

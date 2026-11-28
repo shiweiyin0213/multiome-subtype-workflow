@@ -1,0 +1,20 @@
+#!/usr/bin/env Rscript
+suppressPackageStartupMessages(library(Seurat))
+script <- sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))
+source(file.path(dirname(normalizePath(script)), "..", "scripts", "cluster", "expression_stability.R"))
+set.seed(103)
+g <- rep(letters[1:3], each = 60)
+n <- length(g)
+pc <- cbind(rep(c(-12, 0, 12), each = 60) + rnorm(n, 0, 0.12), rnorm(n, 0, 0.12), rnorm(n, 0, 0.12))
+rownames(pc) <- paste0("bc", seq_len(n))
+stable <- subsample_stability(pc, g, "toy", 0.2, 16, 5L, 11L)
+stopifnot(all(stable$summary$assessment == "passed"), all(stable$runs$n_sampled == 144), nrow(stable$jaccard) ==
+  15)
+set.seed(811)
+noisy <- subsample_stability(pc, sample(g), "toy", 0.2, 16, 5L, 11L)
+stopifnot(all(noisy$summary$assessment == "failed"), median(noisy$runs$ari) < 0.05)
+one <- subsample_stability(pc, rep("only", n), "toy", 0.2, 16, 5L, 11L)
+off <- subsample_stability(pc, g, "toy", 0.2, 16, 0L, 11L)
+stopifnot(one$summary$assessment == "single_cluster", nrow(one$runs) == 0L, all(off$summary$assessment ==
+  "disabled"), nrow(off$jaccard) == 0L)
+cat("Planted, shuffled, singleton and disabled graph stability cases passed.\n")
