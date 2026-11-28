@@ -81,7 +81,7 @@ def parser(dataset=False):
         "--stability-repeats",
         type=int,
         default=10,
-        help="Within-parent 80% graph resamples; 0 skips, >=3 assesses",
+        help="Within-parent 80%% graph resamples; 0 skips, >=3 assesses",
     )
     p.add_argument("--cores", type=int, default=4)
     p.add_argument("--seed", type=int, default=42)

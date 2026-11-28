@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import sys
 import tempfile
+import subprocess
 import unittest
 from unittest.mock import patch
 
@@ -13,6 +14,13 @@ import run_discovery
 
 
 class DiscoveryDriverTest(unittest.TestCase):
+    def test_help_works_on_both_entry_points(self):
+        for name in ["run_discovery.py", "run_dataset.py"]:
+            help_text = subprocess.check_output(
+                [sys.executable, str(SCRIPTS / name), "--help"], text=True
+            )
+            self.assertIn("80% graph resamples", help_text)
+
     def test_default_does_fresh_fits_and_report(self):
         probes = []
 
