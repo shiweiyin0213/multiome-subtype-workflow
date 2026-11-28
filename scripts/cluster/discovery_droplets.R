@@ -1,5 +1,6 @@
 # Infer broad, within-library groups for the damage model when types are unavailable.
 qc_damage_groups <- function(counts, seed) {
+  rownames(counts) <- discovery_feature_names(counts)$feature
   s <- Seurat::CreateSeuratObject(counts = counts)
   s <- Seurat::NormalizeData(s, verbose = FALSE)
   s <- Seurat::FindVariableFeatures(s, nfeatures = 2000, verbose = FALSE)

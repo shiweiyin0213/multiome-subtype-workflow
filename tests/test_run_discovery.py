@@ -1,4 +1,5 @@
 """The default discovery path must not dispatch a reference mapper."""
+
 import json
 from pathlib import Path
 import sys
@@ -14,12 +15,34 @@ import run_discovery
 class DiscoveryDriverTest(unittest.TestCase):
     def test_default_does_fresh_fits_and_report(self):
         probes = []
+
         def capture(out, name, command):
             probes.append((name, list(map(str, command))))
+
         with tempfile.TemporaryDirectory() as tmp:
-            argv = ["driver", "--out", tmp, "--sample", "example", "--h5", "/example.h5",
-                    "--input-kind", "cellbender", "--assay", "whole-cell", "--tissue", "sarcoma"]
-            with patch.object(sys, "argv", argv), patch("select_references.inspect_h5", return_value={"detected_species": "human"}), patch.object(run_discovery, "execute", capture):
+            argv = [
+                "driver",
+                "--out",
+                tmp,
+                "--sample",
+                "example",
+                "--h5",
+                "/example.h5",
+                "--input-kind",
+                "cellbender",
+                "--assay",
+                "whole-cell",
+                "--tissue",
+                "sarcoma",
+            ]
+            with (
+                patch.object(sys, "argv", argv),
+                patch(
+                    "select_references.inspect_h5",
+                    return_value={"detected_species": "human"},
+                ),
+                patch.object(run_discovery, "execute", capture),
+            ):
                 run_discovery.main()
             info = json.loads((Path(tmp) / "discovery_input.json").read_text())
         self.assertEqual(info["input_kind"], "cellbender")
@@ -27,13 +50,34 @@ class DiscoveryDriverTest(unittest.TestCase):
         self.assertEqual(probes[0][1][probes[0][1].index("--species") + 1], "human")
         self.assertEqual(probes[1][1][probes[1][1].index("--stage") + 1], "broad")
         self.assertEqual(probes[2][1][probes[2][1].index("--stage") + 1], "subgroups")
-        self.assertFalse(any("atlas" in str(cmd) or "map_atlas" in str(cmd) for _, cmd in probes))
+        self.assertFalse(
+            any("atlas" in str(cmd) or "map_atlas" in str(cmd) for _, cmd in probes)
+        )
 
     def test_mixed_species_does_not_start_qc(self):
         with tempfile.TemporaryDirectory() as tmp:
-            argv = ["driver", "--out", tmp, "--sample", "example", "--h5", "/example.h5",
-                    "--input-kind", "cellranger", "--assay", "whole-cell"]
-            with patch.object(sys, "argv", argv), patch("select_references.inspect_h5", return_value={"detected_species": "mixed_or_conflicting"}), patch.object(run_discovery, "execute") as execute, self.assertRaises(SystemExit):
+            argv = [
+                "driver",
+                "--out",
+                tmp,
+                "--sample",
+                "example",
+                "--h5",
+                "/example.h5",
+                "--input-kind",
+                "cellranger",
+                "--assay",
+                "whole-cell",
+            ]
+            with (
+                patch.object(sys, "argv", argv),
+                patch(
+                    "select_references.inspect_h5",
+                    return_value={"detected_species": "mixed_or_conflicting"},
+                ),
+                patch.object(run_discovery, "execute") as execute,
+                self.assertRaises(SystemExit),
+            ):
                 run_discovery.main()
             execute.assert_not_called()
 

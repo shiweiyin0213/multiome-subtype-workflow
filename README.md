@@ -1,28 +1,38 @@
-# multiome-subtype-workflow
+# Single-cell RNA discovery
 
-Go from a Cell Ranger or CellBender filtered matrix to a report on the cell populations in one library. The default workflow discovers groups from the sample's own RNA, proposes lineage names from marker evidence, accepts documented manual revisions, and repeats the analysis within each lineage.
-
-## Run
+A reusable skill for three tasks: per-capture quality control, broad cell-type annotation, and subgroup discovery within each broad lineage. The default workflow discovers groups from the user's own RNA counts and generates an English report. It supports single cells, isolated nuclei and the RNA component of multiome data.
 
 ```bash
-python scripts/run_discovery.py --h5 /data/sample/filtered_feature_bc_matrix.h5 \
-  --input-kind cellranger --assay whole-cell --sample sample1 \
-  --panel assets/example_lineage_panels_human_tumor.tsv --out /project/sample1
+python scripts/run_dataset.py --input /data/sample/outs/filtered_feature_bc_matrix.h5 \
+  --input-kind cellranger --assay whole-cell --sample library1 --out /project/discovery
 ```
 
-For other tissues you can supply a panel TSV with `lineage` and `gene` columns. Separate libraries by capture for doublet calling. See [the skill guide](SKILL.md) for a staged analyst review, starting with CellBender, and nucleus-specific guidance.
+Open **index.html**. Use `--input` for a 10x H5, Matrix Market directory, gene-by-cell CSV/TSV, AnnData H5AD, or Seurat/SingleCellExperiment RDS containing raw RNA counts. Use `--libraries` for multiple captures. For CellBender corrected counts use `--input-kind cellbender`. For other sources specify the platform and count unit from the experiment record. [Input formats, methodology and annotation review](SKILL.md).
 
-| Stage | Outputs |
+| Decision | Evidence in the report |
 |---|---|
-| RNA QC | Per-cell UMI, feature count and mitochondrial fraction, scDblFinder class and score, droplet assessment where possible, retention table |
-| Broad discovery | SCT graph clusters, UMAP coordinates, candidate labels, panel coexpression and top positive markers |
-| Subgroup discovery | Fresh SCT fit in each eligible parent, resolution sensitivity, UMAP, evidence for each split, reviewable subgroup names and ranked markers |
-| English report | Self-contained HTML with figures, legends, methods and results, plus separate figures and tables |
+| Which cells passed QC? | An accounting per capture and per barcode, RNA complexity and mitochondrial measurements, applicable doublet and droplet assessments, exclusion reasons. |
+| Which broad types are present? | Data-derived clusters, UMAPs, marker expression and co-detection, competing identities, automated proposals and an editable review table. |
+| Which finer groups are supported? | A fresh fit within each parent, local UMAPs, resolution sensitivity, within-parent positive markers and a supported, unsupported or insufficient-data result. |
 
-## Software
+Known UMI counts use SCT. Conventional read counts use log normalization. Human and mouse have small starter panels of common lineages. The analyst can supply a custom marker panel for any tissue or organism. Unknown populations retain their observed markers and an unresolved identity. No atlas download or label transfer is required.
 
-Use a project environment with Python 3, h5py, numpy, pandas, scipy and matplotlib. The R stage uses Seurat 5, sctransform, glmGamPoi, hdf5r, Matrix, SingleCellExperiment, scDblFinder and BiocParallel. DropletQC and alignment-reading tools are needed for applicable whole-cell droplet diagnostics. CellBender can generate corrected input separately. Use the same package versions and seed for comparisons.
+The English report includes embedded figures, exportable plots and downloadable tables. Full positive-marker rankings include up to 50 genes per contrast. Each figure provides representative genes and the reason for their selection. New biological types require further evidence beyond a single library.
 
-Run `python scripts/run_discovery.py --help` for CLI options. [Optional modules](references/extended_modules.md) cover multi-library comparisons, validation, external mapping and multiome follow-up. Keep data and private run outputs outside the source repository.
+## Environment
 
-[MIT license](LICENSE)
+Use Python 3 with numpy, scipy, pandas, h5py, matplotlib, and anndata for H5AD. Use R with Seurat 5, sctransform, glmGamPoi, Matrix, hdf5r and SingleCellExperiment. Droplet UMI doublet assessment uses scDblFinder, xgboost and BiocParallel. Whole-cell nuclear-fraction analysis optionally uses DropletQC and a matched indexed RNA BAM. Optional raw-droplet diagnostics use DropletUtils.
+
+Run `python scripts/run_dataset.py --help` for dataset inputs and `python scripts/run_discovery.py --help` for staged runs. Keep source data and reports in private project space. [MIT license](LICENSE)
+
+## Try it with simulated data
+
+Run `python examples/make_synthetic_counts.py --out demo`. The resulting H5AD contains two simulated captures with known groups. Ground truth is kept in a separate TSV and is never read by the workflow.
+
+```bash
+python scripts/run_dataset.py --input demo/cohort.h5ad --layer counts \
+  --barcode-field raw_barcode --capture-field library_id --assay whole-cell \
+  --platform plate --count-unit reads --min-features 50 --out demo/report
+```
+
+The small synthetic gene universe motivates the lower feature cutoff in this example. Use the QC distributions of actual samples to review thresholds. The included tests also exercise missing mitochondrial annotations, transformed input rejection, raw-count RDS conversion, group ambiguity, sparse marker statistics and subgroup resampling.

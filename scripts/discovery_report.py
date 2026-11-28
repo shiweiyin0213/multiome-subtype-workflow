@@ -11,7 +11,17 @@ import re
 import numpy as np
 import pandas as pd
 
-from discovery_figures import plot_broad, plot_dot, plot_local, plot_programs, plot_qc, plot_screen, short_label, sort_key, style
+from discovery_figures import (
+    plot_broad,
+    plot_dot,
+    plot_local,
+    plot_programs,
+    plot_qc,
+    plot_screen,
+    short_label,
+    sort_key,
+    style,
+)
 
 CSS = """
 :root{--ink:#182d32;--sub:#4d636a;--accent:#006c64;--line:#cedcda;--light:#edf4f1}
@@ -41,25 +51,32 @@ h3{font-size:15pt}table{font-size:9pt}p{orphans:3;widows:3}}
 
 
 def esc(value):
-    return html.escape(str(value),quote=True)
+    return html.escape(str(value), quote=True)
 
 
 def read_table(path):
     # Preserve cluster IDs including zero-padding and barcodes verbatim.
-    return pd.read_csv(path,sep="\t",dtype={k:str for k in ["barcode","cell","cluster","subcluster","parent","broad_label","subgroup_label"]})
+    return pd.read_csv(
+        path,
+        sep="\t",
+        dtype={
+            k: str
+            for k in ["barcode", "cell", "cluster", "subcluster", "parent", "broad_label", "subgroup_label"]
+        },
+    )
 
 
 def data_uri(path, mime):
-    return "data:"+mime+";base64,"+base64.b64encode(path.read_bytes()).decode("ascii")
+    return "data:" + mime + ";base64," + base64.b64encode(path.read_bytes()).decode("ascii")
 
 
 def table(frame, headers):
     show = frame[list(headers)].rename(columns=headers).fillna("—")
-    return '<div class="tablewrap">'+show.to_html(index=False, border=0, escape=True)+'</div>'
+    return '<div class="tablewrap">' + show.to_html(index=False, border=0, escape=True) + "</div>"
 
 
 def details(title, body):
-    return "<details><summary>"+esc(title)+"</summary>"+body+"</details>"
+    return "<details><summary>" + esc(title) + "</summary>" + body + "</details>"
 
 
 def text_lines(path):
@@ -67,18 +84,18 @@ def text_lines(path):
 
 
 def paragraphs(path):
-    return "".join("<p>"+esc(line)+"</p>" for line in text_lines(path))
+    return "".join("<p>" + esc(line) + "</p>" for line in text_lines(path))
 
 
 def slug(name):
-    return re.sub(r"[^a-z0-9]+","-",str(name).lower()).strip("-") or "group"
+    return re.sub(r"[^a-z0-9]+", "-", str(name).lower()).strip("-") or "group"
 
 
 def truth(series):
     values = series.astype(str).str.upper()
-    if not values.isin(["TRUE","FALSE","1","0"]).all():
+    if not values.isin(["TRUE", "FALSE", "1", "0"]).all():
         raise ValueError("Unexpected Boolean value")
-    return values.isin(["TRUE","1"])
+    return values.isin(["TRUE", "1"])
 
 
 def fmt_fraction(count, total):
@@ -86,357 +103,790 @@ def fmt_fraction(count, total):
 
 
 def english_list(items):
-    return ", ".join(items[:-1]) + ", and " + items[-1] if len(items)>2 else " and ".join(items)
+    return ", ".join(items[:-1]) + ", and " + items[-1] if len(items) > 2 else " and ".join(items)
 
 
 def annotation_evidence(ann, markers, parent=None, proposals=None):
-    frame=ann.copy()
-    ranked=markers.sort_values("rank",kind="stable")
-    top=ranked.groupby("cluster",sort=False).gene.agg(lambda v:", ".join(v.head(4)))
-    frame["observed_markers"]=frame.cluster.map(top).fillna("No eligible local comparison")
-    frame["label"]=frame["broad_label" if parent is None else "subgroup_label"]
+    frame = ann.copy()
+    ranked = markers.sort_values("rank", kind="stable")
+    top = ranked.groupby("cluster", sort=False).gene.agg(lambda v: ", ".join(v.head(4)))
+    frame["observed_markers"] = frame.cluster.map(top).fillna("No eligible local comparison")
+    frame["label"] = frame["broad_label" if parent is None else "subgroup_label"]
     if parent is not None:
-        frame["label"]=[short_label(x,parent) for x in frame.label]
-    frame["review"]=frame.source.str.replace("_"," ",regex=False)
-    frame["cluster"]=frame.cluster.astype(str)
-    heading={"cluster":"Cluster"}
+        frame["label"] = [short_label(x, parent) for x in frame.label]
+    frame["review"] = frame.source.str.replace("_", " ", regex=False)
+    frame["cluster"] = frame.cluster.astype(str)
+    heading = {"cluster": "Cluster"}
     if proposals is not None:
-        key="broad_label" if parent is None else "subgroup_label"
-        suggested=proposals.set_index("cluster")[key]
-        frame["proposal"]=frame.cluster.map(suggested)
-        if parent is not None: frame["proposal"]=[short_label(x,parent) for x in frame.proposal]
-        heading["proposal"]="Initial proposal"
-    heading.update({"label":"Reported label","n_cells":"Cells","observed_markers":"Highest-ranked positive genes",
-                    "review":"Annotation source","reason":"Evidence and qualifications"})
-    return table(frame,heading)
+        key = "broad_label" if parent is None else "subgroup_label"
+        suggested = proposals.set_index("cluster")[key]
+        frame["proposal"] = frame.cluster.map(suggested)
+        if parent is not None:
+            frame["proposal"] = [short_label(x, parent) for x in frame.proposal]
+        heading["proposal"] = "Initial proposal"
+    heading.update(
+        {
+            "label": "Reported label",
+            "n_cells": "Cells",
+            "observed_markers": "Highest-ranked positive genes",
+            "review": "Annotation source",
+            "reason": "Evidence and qualifications",
+        }
+    )
+    return table(frame, heading)
 
 
 def annotated_markers(markers, ann, keys, label):
-    fields=keys+[label,"source","reason","n_cells"]
-    result=markers.merge(ann[fields],on=keys,how="left",validate="many_to_one")
-    if result[label].isna().any() or (result["rank"]>50).any():
+    fields = keys + [label, "source", "reason", "n_cells"]
+    result = markers.merge(ann[fields], on=keys, how="left", validate="many_to_one")
+    if result[label].isna().any() or (result["rank"] > 50).any():
         raise ValueError("Marker rows do not match cluster annotations or exceed rank 50")
-    return result[keys+[label,"n_cells","rank","gene","avg_log2FC","pct_in","pct_out","p_adj","source","reason"]]
+    return result[
+        keys
+        + [label, "n_cells", "rank", "gene", "avg_log2FC", "pct_in", "pct_out", "p_adj", "source", "reason"]
+    ]
 
 
-def qc_depth(cell,qc):
-    metrics=["nCount_RNA","nFeature_RNA","percent.mt"]
-    joined=cell.merge(qc[["barcode"]+metrics],on="barcode",how="left",validate="one_to_one")
-    if joined[metrics].isna().any().any():
+def qc_depth(cell, qc):
+    metrics = ["nCount_RNA", "nFeature_RNA"]
+    if "percent.mt" in qc and qc["percent.mt"].notna().any():
+        metrics.append("percent.mt")
+    joined = cell.merge(qc[["barcode"] + metrics], on="barcode", how="left", validate="one_to_one")
+    if joined[["nCount_RNA", "nFeature_RNA"]].isna().any().any():
         raise ValueError("Some retained barcodes lack QC measures")
-    grouped=joined.groupby("broad_label",sort=False)
-    out=grouped[metrics].median().round(2)
-    out.insert(0,"n_cells",grouped.size())
+    grouped = joined.groupby("broad_label", sort=False)
+    out = grouped[metrics].median().round(2)
+    out.insert(0, "n_cells", grouped.size())
     if "dropletqc_damage" in qc:
-        damage=cell[["barcode","broad_label"]].merge(qc[["barcode","dropletqc_damage"]],on="barcode",validate="one_to_one")
-        assessed=damage.dropletqc_damage.isin(["cell","damaged_cell"])
-        g=damage.loc[assessed].groupby("broad_label").dropletqc_damage
-        out["damage_assessed"]=g.size().reindex(out.index,fill_value=0)
-        out["damage_flagged"]=g.apply(lambda s:int((s=="damaged_cell").sum())).reindex(out.index,fill_value=0)
-    return out.sort_values("n_cells",ascending=False).reset_index()
+        damage = cell[["barcode", "broad_label"]].merge(
+            qc[["barcode", "dropletqc_damage"]], on="barcode", validate="one_to_one"
+        )
+        assessed = damage.dropletqc_damage.isin(["cell", "damaged_cell"])
+        g = damage.loc[assessed].groupby("broad_label").dropletqc_damage
+        out["damage_assessed"] = g.size().reindex(out.index, fill_value=0)
+        out["damage_flagged"] = g.apply(lambda s: int((s == "damaged_cell").sum())).reindex(
+            out.index, fill_value=0
+        )
+    return out.sort_values("n_cells", ascending=False).reset_index()
 
 
 def broad_examples(cell, markers, counts):
-    statements=[]
+    statements = []
     for label in counts.index[:3]:
-        ids=cell[cell.broad_label==label].cluster.value_counts().index
-        m=markers[markers.cluster==ids[0]].sort_values("rank")
-        if m.empty: continue
-        row=m.iloc[0]
-        statements.append(f"In cluster {esc(ids[0])} ({esc(label)}), <i>{esc(row.gene)}</i> was detected in "
-                          f"{100*row.pct_in:.1f}% of cells, compared with {100*row.pct_out:.1f}% across the remaining library "
-                          f"(log<sub>2</sub> fold change {row.avg_log2FC:.2f}).")
+        ids = cell[cell.broad_label == label].cluster.value_counts().index
+        m = markers[markers.cluster == ids[0]].sort_values("rank")
+        if m.empty:
+            continue
+        row = m.iloc[0]
+        statements.append(
+            f"In cluster {esc(ids[0])} ({esc(label)}), <i>{esc(row.gene)}</i> was detected in "
+            f"{100*row.pct_in:.1f}% of cells, compared with {100*row.pct_out:.1f}% across the remaining library "
+            f"(log<sub>2</sub> fold change {row.avg_log2FC:.2f})."
+        )
     return " ".join(statements)
 
 
 class Report:
-    def __init__(self,out):
-        self.out=out
-        self.figdir=out/"figures"; self.tabdir=out/"tables"
-        self.figdir.mkdir(parents=True,exist_ok=True); self.tabdir.mkdir(parents=True,exist_ok=True)
-        self.manifest=[]; self.downloads=[]; self.body=[]
+    def __init__(self, out):
+        self.out = out
+        self.figdir = out / "figures"
+        self.tabdir = out / "tables"
+        self.figdir.mkdir(parents=True, exist_ok=True)
+        self.tabdir.mkdir(parents=True, exist_ok=True)
+        self.manifest = []
+        self.downloads = []
+        self.body = []
+
     def figure(self, stem, title, caption, alt):
-        n=len(self.manifest)+1
-        path=self.figdir/(stem+".png"); pdf=path.with_suffix(".pdf")
-        self.manifest.append(dict(figure=n,stem=stem,title=title,caption=caption,png_sha256=hashlib.sha256(path.read_bytes()).hexdigest()))
-        self.body.append(f'<figure id="fig-{n}"><img alt="{esc(alt)}" src="{data_uri(path,"image/png")}">'
-                         f'<figcaption><strong>Figure {n}. {esc(title)}.</strong> {esc(caption)} '
-                         f'<a download="{esc(pdf.name)}" href="{data_uri(pdf,"application/pdf")}">Download PDF</a></figcaption></figure>')
-    def export(self,name,frame,title):
-        path=self.tabdir/(name+".tsv.gz")
-        payload=frame.to_csv(sep="\t",index=False,na_rep="NA").encode("utf-8")
-        path.write_bytes(gzip.compress(payload,mtime=0))
-        self.downloads.append(f'<a download="{esc(path.name)}" href="{data_uri(path,"application/gzip")}">{esc(title)} · {len(frame):,} rows</a>')
+        n = len(self.manifest) + 1
+        path = self.figdir / (stem + ".png")
+        pdf = path.with_suffix(".pdf")
+        self.manifest.append(
+            dict(
+                figure=n,
+                stem=stem,
+                title=title,
+                caption=caption,
+                png_sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
+            )
+        )
+        self.body.append(
+            f'<figure id="fig-{n}"><img alt="{esc(alt)}" src="{data_uri(path,"image/png")}">'
+            f"<figcaption><strong>Figure {n}. {esc(title)}.</strong> {esc(caption)} "
+            f'<a download="{esc(pdf.name)}" href="{data_uri(pdf,"application/pdf")}">Download PDF</a></figcaption></figure>'
+        )
+
+    def export(self, name, frame, title):
+        path = self.tabdir / (name + ".tsv.gz")
+        payload = frame.to_csv(sep="\t", index=False, na_rep="NA").encode("utf-8")
+        path.write_bytes(gzip.compress(payload, mtime=0))
+        self.downloads.append(
+            f'<a download="{esc(path.name)}" href="{data_uri(path,"application/gzip")}">{esc(title)} · {len(frame):,} rows</a>'
+        )
 
 
 def specimen_language(text, unit):
     if unit != "nuclei":
         return text
+
     # Only alter complete visible text nodes. Embedded file content and tag attributes
     # remain byte-identical. Broad cell-type names and method names retain their meaning.
     def edit(match):
-        s=match.group(0)
-        for old,new in [("one cell","one nucleus"),("Cell counts","Nucleus counts"),("cell count","nucleus count"),("cells","nuclei"),("Cells","Nuclei")]:
-            s=re.sub(r"\b"+old+r"\b",new,s)
+        s = match.group(0)
+        for old, new in [
+            ("one cell", "one nucleus"),
+            ("Cell counts", "Nucleus counts"),
+            ("cell count", "nucleus count"),
+            ("cells", "nuclei"),
+            ("Cells", "Nuclei"),
+        ]:
+            s = re.sub(r"\b" + old + r"\b", new, s)
         return s
-    return re.sub(r"(?<=>)[^<>]+(?=<)",edit,text)
+
+    return re.sub(r"(?<=>)[^<>]+(?=<)", edit, text)
 
 
 def render(args):
     style()
-    results=args.results; analysis=results/"analysis"; qcdir=results/"qc"
-    qc=read_table(qcdir/"qc_cells.tsv.gz"); flow=read_table(qcdir/"qc_flow.tsv")
-    qc["retained_flag"]=truth(qc.retained)
-    broad=read_table(analysis/"broad_cells.tsv"); sub=read_table(analysis/"subgroup_cells.tsv")
-    bm=read_table(analysis/"broad_markers.tsv"); sm=read_table(analysis/"subgroup_markers.tsv")
-    bd=read_table(analysis/"broad_dot.tsv"); sd=read_table(analysis/"subgroup_dot.tsv")
-    ba=read_table(analysis/"broad_annotations.tsv"); sa=read_table(analysis/"subgroup_annotations.tsv")
-    status=read_table(analysis/"subgroup_status.tsv")
-    sf=read_table(qcdir/"qc_settings.tsv") if (qcdir/"qc_settings.tsv").exists() else pd.DataFrame(columns=["key","value"])
-    settings=dict(zip(sf.key,sf.value)) if {"key","value"}.issubset(sf) else {}
-    input_kind=str(settings.get("input_kind",str(flow.step.iloc[0]).replace("input_","").replace("_filtered","")))
-    calling={"cellranger":"Cell Ranger","cellbender":"CellBender"}.get(input_kind,"input")
-    unit="nuclei" if settings.get("assay")=="nuclei" else "cells"
-    n=len(broad); total=len(qc); kept=qc[qc.retained_flag]; counts=broad.broad_label.value_counts()
-    if qc.barcode.duplicated().any() or broad.barcode.duplicated().any() or set(broad.barcode)!=set(kept.barcode):
+    results = args.results
+    analysis = results / "analysis"
+    qcdir = results / "qc"
+    qc = read_table(qcdir / "qc_cells.tsv.gz")
+    flow = read_table(qcdir / "qc_flow.tsv")
+    qc["retained_flag"] = truth(qc.retained)
+    broad = read_table(analysis / "broad_cells.tsv")
+    sub = read_table(analysis / "subgroup_cells.tsv")
+    bm = read_table(analysis / "broad_markers.tsv")
+    sm = read_table(analysis / "subgroup_markers.tsv")
+    bd = read_table(analysis / "broad_dot.tsv")
+    sd = read_table(analysis / "subgroup_dot.tsv")
+    ba = read_table(analysis / "broad_annotations.tsv")
+    sa = read_table(analysis / "subgroup_annotations.tsv")
+    status = read_table(analysis / "subgroup_status.tsv")
+    sf = (
+        read_table(qcdir / "qc_settings.tsv")
+        if (qcdir / "qc_settings.tsv").exists()
+        else pd.DataFrame(columns=["key", "value"])
+    )
+    settings = dict(zip(sf.key, sf.value)) if {"key", "value"}.issubset(sf) else {}
+    input_kind = str(
+        settings.get("input_kind", str(flow.step.iloc[0]).replace("input_", "").replace("_filtered", ""))
+    )
+    calling = {"cellranger": "Cell Ranger barcodes", "cellbender": "CellBender barcodes"}.get(
+        input_kind, "input expression profiles"
+    )
+    unit_setting = str(settings.get("count_unit", "")).lower()
+    count_unit = {"umi": "UMIs", "umis": "UMIs", "reads": "reads", "unknown": "counts"}.get(
+        unit_setting, "UMIs" if input_kind in ["cellranger", "cellbender"] else "counts"
+    )
+    has_mt = "percent.mt" in qc and qc["percent.mt"].notna().any()
+    doublet_calls = qc.get("scDblFinder.class", pd.Series(index=qc.index, dtype=str)).astype(str).str.lower()
+    tested_doublet = (
+        0
+        if settings.get("doublet_status") == "not_assessed"
+        else int(doublet_calls.isin(["singlet", "doublet"]).sum())
+    )
+    unit = "nuclei" if settings.get("assay") == "nuclei" else "cells"
+    n = len(broad)
+    total = len(qc)
+    kept = qc[qc.retained_flag]
+    counts = broad.broad_label.value_counts()
+    if (
+        qc.barcode.duplicated().any()
+        or broad.barcode.duplicated().any()
+        or set(broad.barcode) != set(kept.barcode)
+    ):
         raise ValueError("Retained QC barcodes and clustering barcodes differ")
-    if int(flow.n.iloc[0])!=total or int(flow.n.iloc[-1])!=n or not flow.n.is_monotonic_decreasing:
+    if int(flow.n.iloc[0]) != total or int(flow.n.iloc[-1]) != n or not flow.n.is_monotonic_decreasing:
         raise ValueError("QC flow and barcode records disagree")
-    if broad.broad_label.isna().any() or broad[["umap_1","umap_2"]].isna().any().any():
+    if broad.broad_label.isna().any() or broad[["umap_1", "umap_2"]].isna().any().any():
         raise ValueError("Incomplete broad labels or embedding")
-    if set(sub.barcode)!=set(broad.barcode) or sub.barcode.duplicated().any():
+    if set(sub.barcode) != set(broad.barcode) or sub.barcode.duplicated().any():
         raise ValueError("Subgroup barcode IDs are duplicated or out of scope")
-    if set(broad.cluster)!=set(ba.cluster) or (broad.groupby("cluster").broad_label.nunique()!=1).any():
+    if set(broad.cluster) != set(ba.cluster) or (broad.groupby("cluster").broad_label.nunique() != 1).any():
         raise ValueError("Broad label or cluster mismatch")
-    local=sub.dropna(subset=["umap_1","umap_2","subcluster","subgroup_label"])
-    statuses=status.set_index("parent").status
-    fits=[x for x in status.sort_values("n_cells",ascending=False).parent if x in set(local.parent)]
-    split=[x for x in fits if statuses[x] == "supported_partition"]
-    if len(status)!=len(statuses.index.unique()) or sum(status.n_cells)!=n or set(status.parent)!=set(sub.parent):
+    local = sub.dropna(subset=["umap_1", "umap_2", "subcluster", "subgroup_label"])
+    statuses = status.set_index("parent").status
+    fits = [x for x in status.sort_values("n_cells", ascending=False).parent if x in set(local.parent)]
+    split = [x for x in fits if statuses[x] == "supported_partition"]
+    if (
+        len(status) != len(statuses.index.unique())
+        or sum(status.n_cells) != n
+        or set(status.parent) != set(sub.parent)
+    ):
         raise ValueError("Parent status table disagrees with subgroup membership")
-    fit_summary=(f"Within-lineage clustering met the size, resolution-agreement and marker criteria for a split in {len(split)} of {len(fits)} fitted compartments." if fits else "No compartment met the minimum size for a within-lineage fit.")
-    num_clusters=broad.cluster.nunique()
-    major=english_list([f"{esc(label)} ({counts[label]:,}, {100*counts[label]/n:.1f}%)" for label in counts.index[:3]])
-    report=Report(args.out); b=report.body; figdir=report.figdir
-    b.append(f'<header><small>Single-library RNA sequencing · {esc(unit)}</small><h1>Cell populations and transcriptional states in {esc(args.sample)}</h1>'
-             f'<p>{esc(args.context)}</p></header>')
-    b.append(f'<div class="abstract"><strong>Abstract</strong><p>We used the expression profiles in {esc(args.sample)} to identify broad populations and to assess heterogeneity within each population. '
-             f'Quality control retained {fmt_fraction(n,total)} {esc(calling)} barcodes. The global graph yielded {num_clusters} clusters, '
-             f'which received {len(counts)} broad labels. The largest groups were {major}. '
-             f'{fit_summary} Marker contrasts, when available, describe variation observed in this library.</p></div>')
-    b.append('<nav class="nav" aria-label="Contents">'+
-             ' '.join(f'<a href="#{i}">{t}</a>' for i,t in [("qc","Quality control"),("broad","Broad populations"),("lineages","Within-lineage results"),("scope","Interpretation"),("methods","Methods"),("data","Source tables")])+'</nav>')
+    stability_file = analysis / "subgroup_resample_summary.tsv"
+    stability = read_table(stability_file) if stability_file.exists() else None
+    fit_summary = (
+        f"Within-lineage clustering met the recorded criteria for a split in {len(split)} of {len(fits)} fitted compartments."
+        if fits
+        else "No compartment met the minimum size for a within-lineage fit."
+    )
+    num_clusters = broad.cluster.nunique()
+    major = english_list(
+        [f"{esc(label)} ({counts[label]:,}, {100*counts[label]/n:.1f}%)" for label in counts.index[:3]]
+    )
+    report = Report(args.out)
+    b = report.body
+    figdir = report.figdir
+    b.append(
+        f"<header><small>Single-library RNA sequencing · {esc(unit)}</small><h1>Cell populations and transcriptional states in {esc(args.sample)}</h1>"
+        f"<p>{esc(args.context)}</p></header>"
+    )
+    b.append(
+        f'<div class="abstract"><strong>Abstract</strong><p>We used the expression profiles in {esc(args.sample)} to identify broad populations and to assess heterogeneity within each population. '
+        f"Quality control retained {fmt_fraction(n,total)} {esc(calling)}. The global graph yielded {num_clusters} clusters, "
+        f"which received {len(counts)} broad labels. The largest groups were {major}. "
+        f"{fit_summary} Marker contrasts, when available, describe variation observed in this library.</p></div>"
+    )
+    b.append(
+        '<nav class="nav" aria-label="Contents">'
+        + " ".join(
+            f'<a href="#{i}">{t}</a>'
+            for i, t in [
+                ("qc", "Quality control"),
+                ("broad", "Broad populations"),
+                ("lineages", "Within-lineage results"),
+                ("scope", "Interpretation"),
+                ("methods", "Methods"),
+                ("data", "Source tables"),
+            ]
+        )
+        + "</nav>"
+    )
     b.append('<h2 id="qc">Quality of the recovered cells</h2>')
-    dbl=qc["scDblFinder.class"].astype(str).str.lower()
-    b.append(f'<p>Among the barcodes passing the gene and mitochondrial filters, {fmt_fraction(int((dbl=="doublet").sum()),int(dbl.isin(["doublet","singlet"]).sum()))} '
-             f'were called doublets by scDblFinder. The {n:,} retained cells had a median of '
-             f'{kept.nCount_RNA.median():,.0f} UMIs and {kept.nFeature_RNA.median():,.0f} detected genes. '
-             f'The median mitochondrial fraction was {kept["percent.mt"].median():.1f}% '
-             f'(interquartile range {kept["percent.mt"].quantile(.25):.1f}–{kept["percent.mt"].quantile(.75):.1f}%).</p>')
+    if tested_doublet:
+        doublet_text = f'Among profiles tested by scDblFinder, {fmt_fraction(int((doublet_calls=="doublet").sum()),tested_doublet)} were called doublets. '
+    else:
+        doublet_text = "Doublet status was not assessed for this capture. "
+    quality_text = (
+        f"The {n:,} retained profiles had a median of {kept.nCount_RNA.median():,.0f} RNA {count_unit} "
+        f"and {kept.nFeature_RNA.median():,.0f} detected genes. "
+    )
+    if has_mt and kept["percent.mt"].notna().any():
+        mt = kept["percent.mt"].dropna()
+        quality_text += (
+            f"The median mitochondrial fraction was {mt.median():.1f}% "
+            f"(interquartile range {mt.quantile(.25):.1f}–{mt.quantile(.75):.1f}%, {len(mt):,} measured profiles)."
+        )
+    else:
+        quality_text += "A mitochondrial fraction was unavailable in the retained profiles."
+    b.append("<p>" + doublet_text + quality_text + "</p>")
     if "dropletqc_empty_candidate" in qc and qc.dropletqc_empty_candidate.notna().any():
-        candidate=qc.dropletqc_empty_candidate.astype(str).str.lower().isin(["true","1"])
-        flagged=qc.dropletqc_damage.eq("damaged_cell") & qc.retained_flag
-        b.append(f'<p>The droplet model identified {fmt_fraction(int(candidate.sum()),int(qc.dropletqc_empty_candidate.notna().sum()))} assessed singlets as empty candidates. '
-                 f'Of these, {int((candidate & ~qc.retained_flag).sum()):,} met the full exclusion rule and {int((candidate & qc.retained_flag).sum()):,} remained in the analysis with a candidate flag. '
-                 f'The damage model separately flagged {int(flagged.sum()):,} retained cells.</p>')
-    qc_note=qcdir/"methods.txt"
-    if qc_note.exists(): b.append(paragraphs(qc_note))
-    cut_features=float(settings.get("min_features",args.min_features)); cut_mt=float(settings.get("max_mt",args.max_mt))
-    plot_qc(qc,flow,cut_features,cut_mt,figdir/"fig01_quality",unit)
-    report.figure("fig01_quality","Cell retention and RNA quality",
-                  f"The bars follow the filtering sequence. Curves show the percentage of all called or retained cells at or below each value. The dotted lines mark {cut_features:g} detected genes and {cut_mt:g}% mitochondrial UMIs. The UMI and gene axes use logarithmic spacing when all counts are positive.",
-                  f"{n:,} of {total:,} barcodes retained; cumulative distributions of depth, detected genes and mitochondrial RNA.")
-    if "scDblFinder.score" in qc and qc["scDblFinder.score"].notna().any():
-        has_droplets=plot_screen(qc,figdir/"doublet_droplet_screen",unit)
-        title="Doublet and droplet assessment" if has_droplets else "Doublet assessment"
-        caption=("Score distributions use 30 equal-width bins and express each bin as a percentage of the singlet or doublet calls. "
-                 "The legend gives the number of barcodes in each call.")
+        candidate = qc.dropletqc_empty_candidate.astype(str).str.lower().isin(["true", "1"])
+        flagged = qc.dropletqc_damage.eq("damaged_cell") & qc.retained_flag
+        b.append(
+            f"<p>The droplet model identified {fmt_fraction(int(candidate.sum()),int(qc.dropletqc_empty_candidate.notna().sum()))} assessed singlets as empty candidates. "
+            f"Of these, {int((candidate & ~qc.retained_flag).sum()):,} met the full exclusion rule and {int((candidate & qc.retained_flag).sum()):,} remained in the analysis with a candidate flag. "
+            f"The damage model separately flagged {int(flagged.sum()):,} retained cells.</p>"
+        )
+    qc_note = qcdir / "methods.txt"
+    if qc_note.exists():
+        b.append(paragraphs(qc_note))
+    cut_features = float(settings.get("min_features", args.min_features))
+    cut_mt = float(settings.get("max_mt", args.max_mt)) if has_mt else None
+    plot_qc(qc, flow, cut_features, cut_mt, figdir / "fig01_quality", unit, count_unit)
+    report.figure(
+        "fig01_quality",
+        "Cell retention and RNA quality",
+        f"The bars follow the applied filters. Curves show the percentage of input or retained profiles at or below each value. The gene threshold was {cut_features:g}."
+        + (f" The mitochondrial threshold was {cut_mt:g}%." if has_mt else "")
+        + " Dotted lines identify the thresholds. RNA and gene counts use logarithmic spacing when all values are positive.",
+        f"{n:,} of {total:,} profiles retained. Distributions show the measured quality metrics.",
+    )
+    if tested_doublet and "scDblFinder.score" in qc and qc["scDblFinder.score"].notna().any():
+        has_droplets = plot_screen(qc, figdir / "doublet_droplet_screen", unit, count_unit)
+        title = "Doublet and droplet assessment" if has_droplets else "Doublet assessment"
+        caption = (
+            "Score distributions use 30 equal-width bins and express each bin as a percentage of the singlet or doublet calls. "
+            "The legend gives the number of barcodes in each call."
+        )
         if has_droplets:
-            caption+=(" The scatterplot shows singlets assessed for residual empty droplets. Nuclear fraction and RNA depth entered the droplet models. "
-                      "Potential damage was recorded as a flag. High-confidence empty calls were excluded. Open diamonds mark retained empty candidates when present.")
-        report.figure("doublet_droplet_screen",title,caption,title+" showing the recorded calls and their measured QC evidence.")
+            caption += (
+                " The scatterplot shows singlets assessed for residual empty droplets. Nuclear fraction and RNA depth entered the droplet models. "
+                "Potential damage was recorded as a flag. High-confidence empty calls were excluded. Open diamonds mark retained empty candidates when present."
+            )
+        report.figure(
+            "doublet_droplet_screen",
+            title,
+            caption,
+            title + " showing the recorded calls and their measured QC evidence.",
+        )
+    threshold_file = qcdir / "qc_threshold_sensitivity.tsv"
+    if threshold_file.exists():
+        threshold = read_table(threshold_file)
+        for col in ["cutoff"]:
+            threshold[col] = threshold[col].map(lambda x: f"{x:,.3g}" if pd.notna(x) else "Unassessed")
+        b.append(
+            details(
+                "Inspect applied gates and diagnostic thresholds",
+                "<p>Diagnostic flags at three scaled median absolute deviations describe unusually low or high measurements. Only rows marked applied contributed exclusions.</p>"
+                + table(
+                    threshold,
+                    {
+                        "metric": "Metric",
+                        "mode": "Use",
+                        "rule": "Rule",
+                        "cutoff": "Cutoff",
+                        "reference_n": "Reference profiles",
+                        "flagged_n": "Flagged",
+                        "removed_by_gate_n": "Removed",
+                        "status": "Status",
+                    },
+                ),
+            )
+        )
     b.append('<h2 id="broad">Broad cell populations</h2>')
-    b.append(f'<p>Broad clusters contained {int(broad.cluster.value_counts().min()):,} to {int(broad.cluster.value_counts().max()):,} cells. '
-             'Cells with related working identities share a color in the first panel. The second panel retains their individual cluster IDs.</p>')
-    broad_text_file=results/"review"/"broad_interpretation.txt"
-    broad_text=text_lines(broad_text_file) if broad_text_file.exists() else []
-    if broad_text: b.append("<p>"+esc(broad_text[0])+"</p>")
-    broadstem=f"fig{len(report.manifest)+1:02d}_global_embedding"
-    plot_broad(broad,figdir/broadstem)
-    report.figure(broadstem,"Broad identities on the global expression map",
-                  f"Both views show the same UMAP coordinates for all {n:,} cells. Letters identify the broad labels and numbers identify the original graph clusters. Each dot is one cell. Values in the key are cell counts.",
-                  f"Paired global UMAPs of {n:,} cells showing {len(counts)} working identities and {num_clusters} expression clusters.")
-    b.extend('<p>'+esc(line)+'</p>' for line in broad_text[1:])
-    b.append('<h3>Library-derived marker evidence</h3><p>'+(broad_examples(broad,bm,counts) or
-             ('The global graph contained a single cluster. A within-library differential marker contrast was unavailable.' if num_clusters==1 else 'No positive marker passed the analysis thresholds for the listed examples.'))+'</p>')
-    order=sorted(broad.cluster.unique(),key=sort_key)
-    labels=dict(zip(ba.cluster,ba.broad_label))
-    gene_lists=[]
-    def add_dot(dot,markers,order,lab,stem,parent):
-        genes=plot_dot(dot,markers,order,lab,figdir/stem,unit)
-        if not genes: return
-        descriptive=markers.empty
-        scope="other cells in this lineage" if parent else "all other retained cells"
-        caption=(f"Each row is one expression cluster, compared with {scope} for marker selection. "
-                 f"Genes were taken in rank order from each cluster, skipping genes already displayed. "
-                 f"Dot area gives the percentage of cells with at least one UMI. Color gives ln(1 + mean counts per 10,000 UMIs), including cells with zero expression. "
-                 f"The color scale applies to this figure. Zero detection has zero area.")
-        title=f"Positive subgroup markers in {parent}" if parent else "Positive markers across the global clusters"
+    b.append(
+        f"<p>Broad clusters contained {int(broad.cluster.value_counts().min()):,} to {int(broad.cluster.value_counts().max()):,} cells. "
+        "Cells with related working identities share a color in the first panel. The second panel retains their individual cluster IDs.</p>"
+    )
+    broad_text_file = results / "review" / "broad_interpretation.txt"
+    broad_text = text_lines(broad_text_file) if broad_text_file.exists() else []
+    if broad_text:
+        b.append("<p>" + esc(broad_text[0]) + "</p>")
+    broadstem = f"fig{len(report.manifest)+1:02d}_global_embedding"
+    plot_broad(broad, figdir / broadstem)
+    report.figure(
+        broadstem,
+        "Broad identities on the global expression map",
+        f"Both views show the same UMAP coordinates for all {n:,} cells. Letters identify the broad labels and numbers identify the original graph clusters. Each dot is one cell. Values in the key are cell counts.",
+        f"Paired global UMAPs of {n:,} cells showing {len(counts)} working identities and {num_clusters} expression clusters.",
+    )
+    b.extend("<p>" + esc(line) + "</p>" for line in broad_text[1:])
+    b.append(
+        "<h3>Library-derived marker evidence</h3><p>"
+        + (
+            broad_examples(broad, bm, counts)
+            or (
+                "The global graph contained a single cluster. A within-library differential marker contrast was unavailable."
+                if num_clusters == 1
+                else "No positive marker passed the analysis thresholds for the listed examples."
+            )
+        )
+        + "</p>"
+    )
+    order = sorted(broad.cluster.unique(), key=sort_key)
+    labels = dict(zip(ba.cluster, ba.broad_label))
+    gene_lists = []
+
+    def add_dot(dot, markers, order, lab, stem, parent):
+        genes = plot_dot(dot, markers, order, lab, figdir / stem, unit)
+        if not genes:
+            return
+        descriptive = markers.empty
+        scope = "other cells in this lineage" if parent else "all other retained cells"
+        caption = (
+            f"Each row is one expression cluster, compared with {scope} for marker selection. "
+            f"Genes were taken in rank order from each cluster, skipping genes already displayed. "
+            f"Dot area gives the percentage of cells with detected RNA. Color gives ln(1 + mean counts per 10,000 RNA {count_unit}), including cells with zero expression. "
+            f"The color scale applies to this figure. Zero detection has zero area."
+        )
+        title = (
+            f"Positive subgroup markers in {parent}"
+            if parent
+            else "Positive markers across the global clusters"
+        )
         if descriptive:
-            title=f"Descriptive RNA expression in {parent}" if parent else "Descriptive RNA expression"
-            caption=("No positive differential marker contrast was available. The plot shows up to eight detected genes in the supplied panel with the highest mean expression across groups. "
-                     "Dot area gives detection percentage and color gives ln(1 + mean counts per 10,000 UMIs), including cells with zero expression.")
-        report.figure(stem,title,caption,f"{len(genes)} selected genes in {len(order)} clusters. Dot area encodes detection percentage and color encodes mean normalized RNA.")
-        gene_lists.extend(dict(scope="subgroup" if parent else "broad",parent=parent or "all",display_order=i+1,gene=g) for i,g in enumerate(genes))
-    add_dot(bd,bm,order,labels,f"fig{len(report.manifest)+1:02d}_global_markers",None)
-    program_file=results/"review"/"program_evidence.tsv"
+            title = f"Descriptive RNA expression in {parent}" if parent else "Descriptive RNA expression"
+            caption = (
+                "No positive differential marker contrast was available. The plot shows up to eight detected genes in the supplied panel with the highest mean expression across groups. "
+                "Dot area gives detection percentage and color gives ln(1 + mean counts per 10,000 library counts), including cells with zero expression."
+            )
+        report.figure(
+            stem,
+            title,
+            caption,
+            f"{len(genes)} selected genes in {len(order)} clusters. Dot area encodes detection percentage and color encodes mean normalized RNA.",
+        )
+        gene_lists.extend(
+            dict(scope="subgroup" if parent else "broad", parent=parent or "all", display_order=i + 1, gene=g)
+            for i, g in enumerate(genes)
+        )
+
+    add_dot(bd, bm, order, labels, f"fig{len(report.manifest)+1:02d}_global_markers", None)
+    program_file = results / "review" / "program_evidence.tsv"
     if program_file.exists():
-        evidence=read_table(program_file)
-        program_stem=f"fig{len(report.manifest)+1:02d}_broad_programs"
-        programs=plot_programs(evidence,order,labels,figdir/program_stem)
+        evidence = read_table(program_file)
+        program_stem = f"fig{len(report.manifest)+1:02d}_broad_programs"
+        programs = plot_programs(evidence, order, labels, figdir / program_stem)
         if programs:
-            b.append('<h3>Coexpression of lineage and state markers</h3><p>A multi-gene check asks how often two or more markers of a program occur in the same cell. The detection percentage is sensitive to RNA depth and to the number of genes in each panel.</p>')
-            report.figure(program_stem,"Co-detection of marker programs in global clusters",
-                          "Each tile gives the percentage of cells with at least two detected panel genes. Programs reaching 10% in any cluster are displayed, and numbers are printed at 10% or more. The program evidence table lists every panel, its individual genes and detection rates.",
-                          f"Co-detection heatmap across {len(order)} clusters and {len(programs)} programs.")
-    broad_proposals=read_table(analysis/"broad_proposals.tsv") if (analysis/"broad_proposals.tsv").exists() else None
-    fine_proposals=read_table(analysis/"subgroup_proposals.tsv") if (analysis/"subgroup_proposals.tsv").exists() else None
+            b.append(
+                "<h3>Coexpression of lineage and state markers</h3><p>A multi-gene check asks how often two or more markers of a program occur in the same cell. The detection percentage is sensitive to RNA depth and to the number of genes in each panel.</p>"
+            )
+            report.figure(
+                program_stem,
+                "Co-detection of marker programs in global clusters",
+                "Each tile gives the percentage of cells with at least two detected panel genes. Programs reaching 10% in any cluster are displayed, and numbers are printed at 10% or more. The program evidence table lists every panel, its individual genes and detection rates.",
+                f"Co-detection heatmap across {len(order)} clusters and {len(programs)} programs.",
+            )
+    broad_proposals = (
+        read_table(analysis / "broad_proposals.tsv") if (analysis / "broad_proposals.tsv").exists() else None
+    )
+    fine_proposals = (
+        read_table(analysis / "subgroup_proposals.tsv")
+        if (analysis / "subgroup_proposals.tsv").exists()
+        else None
+    )
     if broad_proposals is not None:
-        decisions=ba.merge(broad_proposals[["cluster","broad_label"]],on="cluster",suffixes=("","_proposed"),validate="one_to_one")
-        changed=int((decisions.broad_label!=decisions.broad_label_proposed).sum())
-        reviewed=int(ba.source.eq("manual_review").sum())
-        b.append(f'<p>The annotation record documents marker review for {reviewed} of {len(ba)} broad clusters. '
-                 f'The reported broad identity differs from the initial panel proposal in {changed} clusters.</p>')
-    b.append(details("Review each broad cluster and its marker evidence",annotation_evidence(ba,bm,proposals=broad_proposals)))
-    depth=qc_depth(broad,qc)
-    lo=depth.nFeature_RNA.idxmin(); hi=depth.nFeature_RNA.idxmax()
-    b.append(f'<h3>RNA recovery by assigned identity</h3><p>Median complexity ranged from {depth.loc[lo,"nFeature_RNA"]:,.0f} genes in {esc(depth.loc[lo,"broad_label"])} '
-             f'to {depth.loc[hi,"nFeature_RNA"]:,.0f} in {esc(depth.loc[hi,"broad_label"])}. Lower recovery limits the strength of conclusions from undetected markers.</p>')
-    depth_show=depth.copy()
-    for col in ["nCount_RNA","nFeature_RNA"]: depth_show[col]=depth_show[col].map(lambda x:f"{x:,.0f}")
-    depth_show["percent.mt"]=depth_show["percent.mt"].map(lambda x:f"{x:.1f}")
-    depth_headers={"broad_label":"Broad label","n_cells":"Cells","nCount_RNA":"Median UMIs","nFeature_RNA":"Median genes","percent.mt":"Median mitochondrial UMIs (%)"}
-    if "damage_assessed" in depth and depth.damage_assessed.sum()>0:
-        depth_show["damage"]=[fmt_fraction(int(a),int(b)) if b else "Unassessed" for a,b in zip(depth.damage_flagged,depth.damage_assessed)]
-        depth_headers["damage"]="Damage flags / assessed"
-    b.append(table(depth_show,depth_headers))
+        decisions = ba.merge(
+            broad_proposals[["cluster", "broad_label"]],
+            on="cluster",
+            suffixes=("", "_proposed"),
+            validate="one_to_one",
+        )
+        changed = int((decisions.broad_label != decisions.broad_label_proposed).sum())
+        reviewed = int(ba.source.eq("manual_review").sum())
+        b.append(
+            f"<p>The annotation record documents marker review for {reviewed} of {len(ba)} broad clusters. "
+            f"The reported broad identity differs from the initial automatic proposal in {changed} clusters.</p>"
+        )
+    b.append(
+        details(
+            "Review each broad cluster and its marker evidence",
+            annotation_evidence(ba, bm, proposals=broad_proposals),
+        )
+    )
+    depth = qc_depth(broad, qc)
+    lo = depth.nFeature_RNA.idxmin()
+    hi = depth.nFeature_RNA.idxmax()
+    b.append(
+        f'<h3>RNA recovery by assigned identity</h3><p>Median complexity ranged from {depth.loc[lo,"nFeature_RNA"]:,.0f} genes in {esc(depth.loc[lo,"broad_label"])} '
+        f'to {depth.loc[hi,"nFeature_RNA"]:,.0f} in {esc(depth.loc[hi,"broad_label"])}. Lower recovery limits the strength of conclusions from undetected markers.</p>'
+    )
+    depth_show = depth.copy()
+    for col in ["nCount_RNA", "nFeature_RNA"]:
+        depth_show[col] = depth_show[col].map(lambda x: f"{x:,.0f}")
+    if "percent.mt" in depth_show:
+        depth_show["percent.mt"] = depth_show["percent.mt"].map(
+            lambda x: f"{x:.1f}" if pd.notna(x) else "Unassessed"
+        )
+    depth_headers = {
+        "broad_label": "Broad label",
+        "n_cells": "Cells",
+        "nCount_RNA": "Median RNA " + count_unit,
+        "nFeature_RNA": "Median genes",
+    }
+    if "percent.mt" in depth_show:
+        depth_headers["percent.mt"] = "Median mitochondrial RNA (%)"
+    if "damage_assessed" in depth and depth.damage_assessed.sum() > 0:
+        depth_show["damage"] = [
+            fmt_fraction(int(a), int(b)) if b else "Unassessed"
+            for a, b in zip(depth.damage_flagged, depth.damage_assessed)
+        ]
+        depth_headers["damage"] = "Damage flags / assessed"
+    b.append(table(depth_show, depth_headers))
     b.append('<h2 id="lineages">Within-lineage expression states</h2>')
-    b.append(f'<p>Cells grouped by broad identity were evaluated for a fresh graph fit. '
-             f'{len(fits)} compartments had local coordinates, and {len(split)} met all criteria for a supported split. Graph partitions failing any criterion are shown for diagnostic review. '
-             'The split criteria measure structure in this expression graph. Depth differences can also create a supported partition. Each local UMAP has its own coordinates and scale. The same numerical cluster ID can refer to different cells in different lineages.</p>')
-    status_show=status.copy()
-    status_show["status"]=status_show.status.str.replace("_"," ",regex=False)
-    status_show["reason"]=status_show.reason.str.replace("_"," ",regex=False)
+    b.append(
+        f"<p>Cells grouped by broad identity were evaluated for a fresh graph fit. "
+        f"{len(fits)} compartments had local coordinates, and {len(split)} met all criteria for a supported split. Graph partitions failing any criterion are shown for diagnostic review. "
+        "The split criteria measure structure in this expression graph. Depth differences can also create a supported partition. Each local UMAP has its own coordinates and scale. The same numerical cluster ID can refer to different cells in different lineages.</p>"
+    )
+    if stability is None and fits:
+        b.append(
+            "<p>Repeated subsampling was not assessed in this run. Local split support reflects its size, marker and resolution checks.</p>"
+        )
+    elif stability is not None and fits:
+        b.append(
+            "<p>The resampling check refits the neighborhood graph and Louvain partition on repeated 80% samples of the cells in each parent's fitted principal-component space. "
+            "The adjusted Rand index (ARI) compares the entire partition with the original assignments for the sampled cells. "
+            "For each original cluster, the best-match Jaccard index is the largest intersection divided by union with a resampled cluster. "
+            "Both summaries range up to 1. Per-cluster medians identify groups that recover less consistently than the overall partition.</p>"
+        )
+    status_show = status.copy()
+    status_show["status"] = status_show.status.str.replace("_", " ", regex=False)
+    status_show["reason"] = status_show.reason.str.replace("_", " ", regex=False)
     if not fits:
-        b.append('<p>No lineage-specific UMAP or marker contrast was available.</p>')
-    b.append(table(status_show,{"parent":"Parent label","n_cells":"Cells","n_clusters":"Groups","status":"Decision","reason":"Basis"}))
-    for i,parent in enumerate(fits,1):
-        cell=local[local.parent==parent]; ann=sa[sa.parent==parent]; mk=sm[sm.parent==parent]; dot=sd[sd.parent==parent]
-        order=sorted(cell.subcluster.unique(),key=sort_key)
-        b.append(f'<h3>{esc(parent)}</h3>')
-        selected=cell.subcluster.value_counts()
-        accepted=statuses[parent]=="supported_partition"
-        if len(order)>1 and accepted:
-            desc=english_list([f'{esc(short_label(cell[cell.subcluster==key].subgroup_label.iloc[0],parent))} '
-                               f'(cluster {esc(key)}, {int(c):,} cells)' for key,c in selected.iloc[:2].items()])
-            b.append(f'<p>The local graph separated {len(cell):,} {esc(parent)} cells into {len(order)} groups. The two largest were {desc}.</p>')
-        elif len(order)>1:
-            why=status.loc[status.parent==parent,"reason"].iloc[0].replace("_"," ")
-            b.append(f'<p>The graph divided {len(cell):,} cells into {len(order)} diagnostic clusters. The split failed the prespecified criteria ({esc(why)}). We retain the parent label for biological interpretation.</p>')
+        b.append("<p>No lineage-specific UMAP or marker contrast was available.</p>")
+    b.append(
+        table(
+            status_show,
+            {
+                "parent": "Parent label",
+                "n_cells": "Cells",
+                "n_clusters": "Groups",
+                "status": "Decision",
+                "reason": "Basis",
+            },
+        )
+    )
+    for i, parent in enumerate(fits, 1):
+        cell = local[local.parent == parent]
+        ann = sa[sa.parent == parent]
+        mk = sm[sm.parent == parent]
+        dot = sd[sd.parent == parent]
+        order = sorted(cell.subcluster.unique(), key=sort_key)
+        b.append(f"<h3>{esc(parent)}</h3>")
+        selected = cell.subcluster.value_counts()
+        accepted = statuses[parent] == "supported_partition"
+        if len(order) > 1 and accepted:
+            desc = english_list(
+                [
+                    f"{esc(short_label(cell[cell.subcluster==key].subgroup_label.iloc[0],parent))} "
+                    f"(cluster {esc(key)}, {int(c):,} cells)"
+                    for key, c in selected.iloc[:2].items()
+                ]
+            )
+            b.append(
+                f"<p>The local graph separated {len(cell):,} {esc(parent)} cells into {len(order)} groups. The two largest were {desc}.</p>"
+            )
+        elif len(order) > 1 and statuses[parent] == "stability_not_assessed":
+            b.append(
+                f"<p>The graph divided {len(cell):,} profiles into {len(order)} diagnostic clusters. Repeated subsampling was disabled, so the support for retaining this split is unassessed.</p>"
+            )
+        elif len(order) > 1:
+            why = status.loc[status.parent == parent, "reason"].iloc[0].replace("_", " ")
+            b.append(
+                f"<p>The graph divided {len(cell):,} cells into {len(order)} diagnostic clusters. The split failed the prespecified criteria ({esc(why)}). We retain the parent label for biological interpretation.</p>"
+            )
         else:
-            b.append(f'<p>The local analysis retained one group of {len(cell):,} cells. A within-lineage marker contrast requires at least two groups.</p>')
+            b.append(
+                f"<p>The local analysis retained one group of {len(cell):,} cells. A within-lineage marker contrast requires at least two groups.</p>"
+            )
+        if stability is not None:
+            local_stability = stability[stability.parent == parent]
+            tested = local_stability.dropna(subset=["median_ari", "median_jaccard"])
+            if len(tested):
+                b.append(
+                    f"<p>Across {int(tested.n_repeats.iloc[0])} subsamples the median ARI was {tested.median_ari.iloc[0]:.2f}. "
+                    f"The lowest cluster-specific median Jaccard index was {tested.median_jaccard.min():.2f}. "
+                    f"The respective thresholds were {tested.ari_cutoff.iloc[0]:.2f} and {tested.jaccard_cutoff.iloc[0]:.2f}.</p>"
+                )
+                shown = tested.copy()
+                shown["median_jaccard"] = shown.median_jaccard.map(lambda x: f"{x:.2f}")
+                b.append(
+                    details(
+                        "Inspect per-cluster resampling support",
+                        table(
+                            shown,
+                            {
+                                "cluster": "Cluster",
+                                "n_repeats": "Repeats",
+                                "median_jaccard": "Median best-match Jaccard",
+                                "assessment": "Assessment",
+                            },
+                        ),
+                    )
+                )
         if accepted and len(mk):
-            examples=[]
+            examples = []
             for key in selected.index[:2]:
-                top=mk[mk.cluster==key].sort_values("rank").head(1)
+                top = mk[mk.cluster == key].sort_values("rank").head(1)
                 if len(top):
-                    g=top.iloc[0]
-                    examples.append(f'<i>{esc(g.gene)}</i> was detected in {100*g.pct_in:.0f}% of cluster {esc(key)} and {100*g.pct_out:.0f}% of other {esc(parent)} cells')
-            if examples: b.append('<p>'+'. '.join(examples)+'.</p>')
-        stem=f'lineage_{i:02d}_{slug(parent)}'
-        plot_local(cell,parent,figdir/(stem+"_embedding"),unit)
-        report.figure(stem+"_embedding",f"Local embedding of {parent} cells",
-                      f"UMAP was fitted within the {parent} compartment ({len(cell):,} cells). Labels refer to this local graph. Each dot is one retained cell.",
-                      f"Local UMAP of {len(cell):,} cells assigned to {parent}, showing {len(order)} groups.")
-        labels={key:short_label(label,parent) for key,label in zip(ann.cluster,ann.subgroup_label)}
-        add_dot(dot,mk,order,labels,stem+"_markers",parent)
-        auto=fine_proposals[fine_proposals.parent==parent] if fine_proposals is not None else None
-        if len(ann): b.append(details("Review local labels and leading genes",annotation_evidence(ann,mk,parent,auto)))
+                    g = top.iloc[0]
+                    examples.append(
+                        f"<i>{esc(g.gene)}</i> was detected in {100*g.pct_in:.0f}% of cluster {esc(key)} and {100*g.pct_out:.0f}% of other {esc(parent)} cells"
+                    )
+            if examples:
+                b.append("<p>" + ". ".join(examples) + ".</p>")
+        stem = f"lineage_{i:02d}_{slug(parent)}"
+        plot_local(cell, parent, figdir / (stem + "_embedding"), unit)
+        report.figure(
+            stem + "_embedding",
+            f"Local embedding of {parent} cells",
+            f"UMAP was fitted within the {parent} compartment ({len(cell):,} cells). Labels refer to this local graph. Each dot is one retained cell.",
+            f"Local UMAP of {len(cell):,} cells assigned to {parent}, showing {len(order)} groups.",
+        )
+        labels = {key: short_label(label, parent) for key, label in zip(ann.cluster, ann.subgroup_label)}
+        add_dot(dot, mk, order, labels, stem + "_markers", parent)
+        auto = fine_proposals[fine_proposals.parent == parent] if fine_proposals is not None else None
+        if len(ann):
+            b.append(
+                details("Review local labels and leading genes", annotation_evidence(ann, mk, parent, auto))
+            )
     b.append('<h2 id="scope">Interpretation and limits</h2>')
-    b.append(f'<p>The most abundant captured broad population was {esc(counts.index[0])} '
-             f'({fmt_fraction(int(counts.iloc[0]),n)} of retained cells). These proportions describe recovery after tissue processing and quality filtering. '
-             'Cell counts from one library do not measure abundance across individuals. '
-             'Groups defined by stress, cycling, or activation markers can occupy different positions along a continuous response.</p>')
-    uncertain=counts[counts.index.to_series().str.contains("unresolved|uncertain|ambiguous|mixed",case=False,regex=True).values]
-    if len(uncertain): b.append(f'<p>Labels indicating mixed or unresolved expression account for {fmt_fraction(int(uncertain.sum()),n)} retained cells. Their cluster-level marker tables preserve the evidence for reassessment.</p>')
-    b.append('<p>Clustering and marker ranking used the same cells. Marker tests therefore describe within-library contrasts and provide no independent test of a new subtype. '
-             'Broad identities and local programs require orthogonal evidence for lineage, spatial position, or functional activity.</p>')
-    if re.search("sarcoma|cancer|tumou?r",args.context,re.I):
-        b.append('<p>In tumor tissue, expression patterns shared by stromal and malignant cells complicate interpretation. Establishing malignant origin requires independent information such as matched DNA alterations or pathology.</p>')
+    b.append(
+        f"<p>The most abundant captured broad population was {esc(counts.index[0])} "
+        f"({fmt_fraction(int(counts.iloc[0]),n)} of retained cells). These proportions describe recovery after tissue processing and quality filtering. "
+        "Cell counts from one library do not measure abundance across individuals. "
+        "Groups defined by stress, cycling, or activation markers can occupy different positions along a continuous response.</p>"
+    )
+    uncertain = counts[
+        counts.index.to_series()
+        .str.contains("unresolved|uncertain|ambiguous|mixed", case=False, regex=True)
+        .values
+    ]
+    if len(uncertain):
+        b.append(
+            f"<p>Cells carrying a mixed or unresolved label account for {fmt_fraction(int(uncertain.sum()),n)} retained cells. Their cluster-level marker tables preserve the evidence for reassessment.</p>"
+        )
+    b.append(
+        "<p>Clustering and marker ranking used the same cells. Marker tests therefore describe within-library contrasts and provide no independent test of a new subtype. "
+        "Broad identities and local programs require orthogonal evidence for lineage, spatial position, or functional activity.</p>"
+    )
+    if re.search("sarcoma|cancer|tumou?r", args.context, re.I):
+        b.append(
+            "<p>In tumor tissue, expression patterns shared by stromal and malignant cells complicate interpretation. Establishing malignant origin requires independent information such as matched DNA alterations or pathology.</p>"
+        )
     if args.interpretation_file:
-        b.extend("<p>"+esc(line)+"</p>" for line in text_lines(args.interpretation_file) if line not in broad_text)
+        b.extend(
+            "<p>" + esc(line) + "</p>"
+            for line in text_lines(args.interpretation_file)
+            if line not in broad_text
+        )
     b.append('<h2 id="methods">Methods and reproducibility</h2>')
-    methodfile=args.methods_file or analysis/"methods.txt"
-    if methodfile.exists(): b.append(paragraphs(methodfile))
-    else: raise FileNotFoundError("A clustering methods.txt or --methods-file is required")
-    b.append('<p>Expression panels and enrichment statistics were calculated from this library. The figure archive includes the coordinates, per-cluster expression summaries, reviewed labels and underlying positive marker ranks. No external atlas entered clustering or annotation.</p>')
-    sweep=analysis/"resolution_sweep.tsv"
+    methodfile = args.methods_file or analysis / "methods.txt"
+    if methodfile.exists():
+        b.append(paragraphs(methodfile))
+    else:
+        raise FileNotFoundError("A clustering methods.txt or --methods-file is required")
+    b.append(
+        "<p>Expression panels and enrichment statistics were calculated from this library. The figure archive includes the coordinates, per-cluster expression summaries, reviewed labels and underlying positive marker ranks. No external atlas entered clustering or annotation.</p>"
+    )
+    sweep = analysis / "resolution_sweep.tsv"
     if sweep.exists():
-        sw=read_table(sweep)
-        b.append(details("Inspect graph settings and resolution sensitivity",table(sw,{x:x.replace("_"," ") for x in sw.columns})))
-        report.export("resolution_sweep",sw,"Graph resolution sensitivity")
-    b.append('<h3>Method references</h3><ul class="refs">'+
-             '<li>Germain et al. Doublet identification in single-cell sequencing data using scDblFinder. <a href="https://doi.org/10.12688/f1000research.73600.2">F1000Research</a>.</li>'+
-             '<li>Muskovic and Powell. DropletQC and the identification of empty droplets and damaged cells. <a href="https://doi.org/10.1186/s13059-021-02547-0">Genome Biology</a>.</li>'+
-             '<li>Choudhary and Satija. Modeling technical noise in single-cell RNA-seq data. <a href="https://doi.org/10.1186/s13059-021-02584-9">Genome Biology</a>.</li>'+
-             '<li>Becht et al. Dimensionality reduction for visualizing single-cell data using UMAP. <a href="https://doi.org/10.1038/nbt.4314">Nature Biotechnology</a>.</li>'+
-             '<li>Kassis et al. Scientific Agent Skills, visualization workflow. <a href="https://doi.org/10.48550/arXiv.2609.00065">arXiv</a>.</li></ul>')
-    report.export("broad_top50_annotated",annotated_markers(bm,ba,["cluster"],"broad_label"),"Broad markers with annotation, up to 50 per cluster")
-    report.export("subgroup_top50_annotated",annotated_markers(sm,sa,["parent","cluster"],"subgroup_label"),"Subgroup markers with annotation, up to 50 per contrast")
-    for filename,frame,title in [
-        ("qc_flow",flow,"Sequential QC counts"),("qc_cells",qc.drop(columns="retained_flag"),"Barcode QC and dispositions"),
-        ("depth_by_broad_label",depth,"Depth by broad label"),("broad_cells",broad,"Broad cell labels and global coordinates"),
-        ("broad_annotations",ba,"Broad annotation decisions"),("broad_dot",bd,"Broad marker expression and detection"),
-        ("subgroup_status",status,"Within-lineage analysis decisions"),("subgroup_cells",sub,"Local labels and coordinates"),
-        ("subgroup_annotations",sa,"Subgroup annotation decisions"),("subgroup_dot",sd,"Local marker expression and detection"),
-        ("displayed_genes",pd.DataFrame(gene_lists,columns=["scope","parent","display_order","gene"]),"Displayed genes in figure order")]:
-        report.export(filename,frame,title)
-    if len(sf): report.export("qc_settings",sf,"QC settings and input status")
-    for fname,title in [("broad_panel_evidence","Broad lineage panel scores"),("broad_proposals","Initial broad label proposals"),("subgroup_proposals","Initial subgroup proposals")]:
-        path=analysis/(fname+".tsv")
-        if path.exists(): report.export(fname,read_table(path),title)
-    for fname,title in [("cluster_droplet_flag_counts","DropletQC flags by expression cluster"),
-                        ("top_marker_detection_flag_sensitivity","Marker detection after excluding flagged cells"),
-                        ("program_evidence","Evidence for reviewed expression programs"),
-                        ("subgroup_depth_sensitivity","Within-parent depth sensitivity of selected subgroup markers")]:
-        path=results/"review"/(fname+".tsv")
-        if path.exists(): report.export(fname,read_table(path),title)
-    b.append('<h2 id="data">Source tables</h2><p class="print-note">The standalone HTML edition includes the complete annotated marker rankings, cell coordinates, quality-control records, review decisions and downloadable figure PDFs.</p><p class="web-download-info">Download gzip-compressed TSV files directly from this document. '
-             'Marker detection columns pct_in and pct_out are fractions from 0 to 1. In the dot tables, pct is a percentage from 0 to 100. '
-             'Broad marker contrasts use all other retained cells. Local marker contrasts use all other cells within the same parent. Ranks stop at the number of eligible genes when fewer than 50 qualify.</p>')
-    b.append('<div class="downloads">'+"".join(report.downloads)+'</div>')
-    b.append(f'<footer>{esc(args.sample)} · Single-library RNA discovery report</footer>')
-    manifest=pd.DataFrame(report.manifest)
-    if manifest.png_sha256.duplicated().any(): raise ValueError("Duplicate figure payloads")
-    manifest.to_csv(args.out/"figure_manifest.tsv",sep="\t",index=False)
-    report_path=args.out/"report.html"; tmp=report_path.with_suffix(".tmp")
-    tmp.write_text('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+
-                   esc(args.sample)+' | Cell populations and RNA states</title><style>'+CSS+'</style></head><body><main>'+
-                   "".join(specimen_language(piece,unit) if not piece.startswith('<h3>Method references') else piece for piece in b)+'</main></body></html>',encoding="utf-8")
+        sw = read_table(sweep)
+        b.append(
+            details(
+                "Inspect graph settings and resolution sensitivity",
+                table(sw, {x: x.replace("_", " ") for x in sw.columns}),
+            )
+        )
+        report.export("resolution_sweep", sw, "Graph resolution sensitivity")
+    b.append(
+        '<h3>Method references</h3><ul class="refs">'
+        + (
+            '<li>Germain et al. Doublet identification in single-cell sequencing data using scDblFinder. <a href="https://doi.org/10.12688/f1000research.73600.2">F1000Research</a>.</li>'
+            if tested_doublet
+            else ""
+        )
+        + (
+            '<li>Muskovic and Powell. DropletQC and the identification of empty droplets and damaged cells. <a href="https://doi.org/10.1186/s13059-021-02547-0">Genome Biology</a>.</li>'
+            if "dropletqc_empty_candidate" in qc and qc.dropletqc_empty_candidate.notna().any()
+            else ""
+        )
+        + (
+            '<li>Choudhary and Satija. Modeling technical noise in single-cell RNA-seq data. <a href="https://doi.org/10.1186/s13059-021-02584-9">Genome Biology</a>.</li>'
+            if "sctransform v2" in methodfile.read_text(encoding="utf-8").lower()
+            else ""
+        )
+        + '<li>Becht et al. Dimensionality reduction for visualizing single-cell data using UMAP. <a href="https://doi.org/10.1038/nbt.4314">Nature Biotechnology</a>.</li>'
+        + '<li>Kassis et al. Scientific Agent Skills, visualization workflow. <a href="https://doi.org/10.48550/arXiv.2609.00065">arXiv</a>.</li></ul>'
+    )
+    report.export(
+        "broad_top50_annotated",
+        annotated_markers(bm, ba, ["cluster"], "broad_label"),
+        "Broad markers with annotation, up to 50 per cluster",
+    )
+    report.export(
+        "subgroup_top50_annotated",
+        annotated_markers(sm, sa, ["parent", "cluster"], "subgroup_label"),
+        "Subgroup markers with annotation, up to 50 per contrast",
+    )
+    for filename, frame, title in [
+        ("qc_flow", flow, "Sequential QC counts"),
+        ("qc_cells", qc.drop(columns="retained_flag"), "Barcode QC and dispositions"),
+        ("depth_by_broad_label", depth, "Depth by broad label"),
+        ("broad_cells", broad, "Broad cell labels and global coordinates"),
+        ("broad_annotations", ba, "Broad annotation decisions"),
+        ("broad_dot", bd, "Broad marker expression and detection"),
+        ("subgroup_status", status, "Within-lineage analysis decisions"),
+        ("subgroup_cells", sub, "Local labels and coordinates"),
+        ("subgroup_annotations", sa, "Subgroup annotation decisions"),
+        ("subgroup_dot", sd, "Local marker expression and detection"),
+        (
+            "displayed_genes",
+            pd.DataFrame(gene_lists, columns=["scope", "parent", "display_order", "gene"]),
+            "Displayed genes in figure order",
+        ),
+    ]:
+        report.export(filename, frame, title)
+    if len(sf):
+        public_settings = sf.copy()
+        for field in [
+            "h5",
+            "raw_h5",
+            "mt_gene_file",
+            "nuclear_fraction_tsv",
+            "enrichment_only_nuclear_fractions",
+            "bam",
+            "damage_groups",
+        ]:
+            ids = public_settings.key == field
+            public_settings.loc[ids, "value"] = public_settings.loc[ids, "value"].map(
+                lambda x: Path(x).name if isinstance(x, str) and Path(x).is_absolute() else x
+            )
+        report.export("qc_settings", public_settings, "QC settings and input identifiers")
+    threshold_file = qcdir / "qc_threshold_sensitivity.tsv"
+    if threshold_file.exists():
+        report.export(
+            "qc_threshold_sensitivity",
+            read_table(threshold_file),
+            "QC thresholds, diagnostic flags and applied exclusions",
+        )
+    for fname, title in [
+        ("subgroup_resample_runs", "Repeated subsampling, graph-level agreement"),
+        ("subgroup_resample_jaccard", "Repeated subsampling, per-cluster matching"),
+        ("subgroup_resample_summary", "Median resampling agreement and decision thresholds"),
+        ("broad_panel_evidence", "Broad lineage panel scores"),
+        ("broad_proposals", "Initial broad label proposals"),
+        ("subgroup_proposals", "Initial subgroup proposals"),
+    ]:
+        path = analysis / (fname + ".tsv")
+        if path.exists():
+            report.export(fname, read_table(path), title)
+    for fname, title in [
+        ("cluster_droplet_flag_counts", "DropletQC flags by expression cluster"),
+        ("top_marker_detection_flag_sensitivity", "Marker detection after excluding flagged cells"),
+        ("program_evidence", "Evidence for reviewed expression programs"),
+        ("subgroup_depth_sensitivity", "Within-parent depth sensitivity of selected subgroup markers"),
+        ("subgroup_qc_audit", "RNA depth and droplet flags in local clusters"),
+    ]:
+        path = results / "review" / (fname + ".tsv")
+        if path.exists():
+            report.export(fname, read_table(path), title)
+    b.append(
+        '<h2 id="data">Source tables</h2><p class="print-note">The standalone HTML edition includes the complete annotated marker rankings, cell coordinates, quality-control records, review decisions and downloadable figure PDFs.</p><p class="web-download-info">Download gzip-compressed TSV files directly from this document. '
+        "Marker detection columns pct_in and pct_out are fractions from 0 to 1. In the dot tables, pct is a percentage from 0 to 100. "
+        "Broad marker contrasts use all other retained cells. Local marker contrasts use all other cells within the same parent. Ranks stop at the number of eligible genes when fewer than 50 qualify.</p>"
+    )
+    b.append('<div class="downloads">' + "".join(report.downloads) + "</div>")
+    b.append(f"<footer>{esc(args.sample)} · Single-library RNA discovery report</footer>")
+    manifest = pd.DataFrame(report.manifest)
+    if manifest.png_sha256.duplicated().any():
+        raise ValueError("Duplicate figure payloads")
+    manifest.to_csv(args.out / "figure_manifest.tsv", sep="\t", index=False)
+    report_path = args.out / "report.html"
+    tmp = report_path.with_suffix(".tmp")
+    tmp.write_text(
+        '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'
+        + esc(args.sample)
+        + " | Cell populations and RNA states</title><style>"
+        + CSS
+        + "</style></head><body><main>"
+        + "".join(
+            specimen_language(piece, unit) if not piece.startswith("<h3>Method references") else piece
+            for piece in b
+        )
+        + "</main></body></html>",
+        encoding="utf-8",
+    )
     tmp.replace(report_path)
     print(f"{report_path}: {len(manifest)} figures, {len(report.downloads)} source tables")
 
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--results",type=Path,required=True,help="Directory containing qc/ and analysis/")
-    p.add_argument("--out",type=Path,required=True)
-    p.add_argument("--sample",required=True)
-    p.add_argument("--context",default="Single-library RNA expression analysis",help="A verified sample description")
-    p.add_argument("--methods-file",type=Path,help="Plain-text methods, one paragraph per line; default analysis/methods.txt")
-    p.add_argument("--interpretation-file",type=Path,help="Optional reviewed sample-specific interpretation, one paragraph per line")
-    p.add_argument("--min-features",type=float,default=200,help="Cutoff if qc_settings.tsv is absent")
-    p.add_argument("--max-mt",type=float,default=20,help="Cutoff if qc_settings.tsv is absent")
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--results", type=Path, required=True, help="Directory containing qc/ and analysis/")
+    p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--sample", required=True)
+    p.add_argument(
+        "--context", default="Single-library RNA expression analysis", help="A verified sample description"
+    )
+    p.add_argument(
+        "--methods-file",
+        type=Path,
+        help="Plain-text methods, one paragraph per line; default analysis/methods.txt",
+    )
+    p.add_argument(
+        "--interpretation-file",
+        type=Path,
+        help="Optional reviewed sample-specific interpretation, one paragraph per line",
+    )
+    p.add_argument("--min-features", type=float, default=200, help="Cutoff if qc_settings.tsv is absent")
+    p.add_argument("--max-mt", type=float, default=20, help="Cutoff if qc_settings.tsv is absent")
     render(p.parse_args())
 
-if __name__=="__main__": main()
+
+if __name__ == "__main__":
+    main()

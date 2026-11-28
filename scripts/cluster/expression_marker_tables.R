@@ -5,10 +5,11 @@ marker_tables <- function(counts, cells, groups) {
   stopifnot(length(cells) == length(groups), !anyNA(groups), !anyDuplicated(cells))
   ids <- unique(as.character(groups))
   order_id <- suppressWarnings(as.integer(ids))
-  ids <- if (anyNA(order_id)) sort(ids) else ids[order(order_id)]
+  ids <- if (anyNA(order_id))
+    sort(ids) else ids[order(order_id)]
   group <- factor(groups, levels = ids)
-  design <- sparseMatrix(i = seq_along(group), j = as.integer(group), x = 1, dims = c(length(group), nlevels(group)),
-    dimnames = list(cells, levels(group)))
+  design <- sparseMatrix(i = seq_along(group), j = as.integer(group), x = 1, dims = c(length(group),
+    nlevels(group)), dimnames = list(cells, levels(group)))
   nc <- as.numeric(table(group))
   n <- length(group)
   cnt <- as(counts[, cells, drop = FALSE], "dgCMatrix")

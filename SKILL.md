@@ -1,51 +1,59 @@
 ---
 name: multiome-subtype-workflow
-description: Analyze Cell Ranger or CellBender RNA counts from single-cell, single-nucleus or multiome libraries. Perform per-library QC, doublet and droplet assessment, de novo SCT clustering, marker-based annotation and within-lineage reclustering. Generate an English paper-style report with UMAPs, marker expression and downloadable tables. Supports optional cross-library, atlas and ATAC comparisons.
+description: Perform RNA quality control, de novo broad cell-type annotation, and within-lineage subgroup discovery on single-cell or single-nucleus count datasets. Accepts Cell Ranger, CellBender, Matrix Market, AnnData and raw-count Seurat or SingleCellExperiment inputs. Produces English reports with UMAPs, marker dot plots, ranked genes and review decisions.
 ---
 
-# Discover cell populations from their own RNA
+# Single-cell RNA discovery
 
-Use the user's computing environment for analysis. Keep counts, cell identifiers, annotation review files and reports in their private project. Run the default discovery workflow one capture at a time. A capture is the droplet loading unit used for doublet estimation. When multiplexing is documented, preserve the donor assignments separately.
+Deliver three results for each capture: the cells retained by QC, broad cell identities with expression evidence, and the finer groups distinguishable within each reviewed parent. Keep counts, barcodes and reports in the user's private project. The default run fits the user's own expression data without external label transfer.
 
-## Start a run
+## Establish the inputs
 
-From the repository root, on a compute node with the dependencies listed in the README, run:
+Identify capture, preparation, count unit and platform from experiment metadata. A capture, a donor and a condition may represent different units. Use physical captures for droplet doublet estimation. Preserve the original barcode and library identity. For public datasets, record the accession and count layer.
 
-```bash
-python scripts/run_discovery.py \
-  --h5 /project/sample/outs/filtered_feature_bc_matrix.h5 \
-  --input-kind cellranger --assay whole-cell --sample sample1 \
-  --tissue sarcoma --context "Human sarcoma, whole-cell RNA" \
-  --panel assets/example_lineage_panels_human_tumor.tsv \
-  --out /project/discovery/sample1
-```
+| Input | How to use it |
+|---|---|
+| Called Cell Ranger or CellBender H5 | Specify `--input-kind cellranger` or `cellbender`. CellBender correction itself needs a matched unfiltered droplet matrix upstream. |
+| CSV/TSV raw counts | Supply a gene-by-cell table (optionally gzipped). For pooled tables use a barcode-keyed metadata TSV and capture field. |
+| Matrix Market | Pass the directory containing matrix, features/genes and barcodes. Gzipped inputs are accepted. |
+| AnnData | Supply the documented raw counts using `--layer counts`, `X` or `raw.X`. Use `--barcode-field` for original barcodes and `--gene-symbol-field` to select gene symbols. |
+| Seurat or SingleCellExperiment | Pass the RDS with raw counts. The converter preserves the cell order. |
+| Multiple libraries | Use `--capture-field` on cell metadata, or `--libraries` with a TSV of sample and input paths. Each capture receives its own QC and report. |
+| Scaled or normalized expression only | Request the corresponding raw counts for this workflow. Sequencing depth and raw-count doublet assessment cannot be reconstructed from scaled expression. |
 
-For a CellBender-corrected, filtered H5 use `--input-kind cellbender`. For nuclei use `--assay nuclei`. Species identification uses the H5 feature metadata and Ensembl identifiers. Use `--species` to supply a documented human or mouse species when the header has no informative species metadata. Confirm tissue from the sample record. The bundled lineage panels cover human tumors and mouse inner ear; for other tissues you can supply a two-column TSV (`lineage`, `gene`). With no suitable panel, the graph and marker rankings still run. Inspect the markers and supply broad names through the review TSV. A small panel may leave a genuine population unnamed. Read its de novo markers before extending the panel.
+Automated species checks use genome and feature metadata. For other organisms supply the documented species and, where available, mitochondrial gene identifiers. Common human and mouse lineages have starter panels. A user-supplied marker TSV (`lineage` and `gene`) can cover any tissue, organism or lineage. With no suitable panel, retain the graph groups and their highest-ranked genes for review. Do not assign a species from gene capitalization or assign missing mitochondrial measurements a value of zero.
 
-## From counts to the report
-
-1. **Establish the starting barcodes.** A Cell Ranger filtered matrix contains the vendor's cell calls. A CellBender filtered matrix contains the model's calls and background-corrected counts. Record the choice. To run CellBender itself, supply the matching raw droplet counts and run `remove-background` first. For ARC input, analyze the Gene Expression features and save the barcode identity alongside the library. A filtered matrix alone cannot quantify the empty-droplet background.
-2. **Review RNA quality and multiplets.** Record UMI, detected genes, mitochondrial fraction, and the number remaining after each gate. Run scDblFinder on the eligible barcodes from each capture and remove predicted doublets. Inspect the score distribution, exclusions, and per-barcode disposition. Defaults of 200 genes and mitochondrial fraction below 20% are starting settings; record the actual thresholds for each run.
-3. **Assess droplets with matched evidence.** For whole cells, supply the same capture's region-tagged GEX BAM or barcode-level nuclear fractions when available. Report the number of evaluable barcodes, empty calls removed, and damage candidates flagged. Nuclear fraction is a whole-cell damage measure. For isolated nuclei use nucleus-appropriate QC. Record any unavailable inputs. Preserve the raw and corrected count provenance.
-4. **Cluster and annotate broad lineages.** Fit SCTransform on the retained singlets, select variable genes, run PCA, build a shared nearest-neighbor graph and run Louvain. Place the resulting clusters on UMAP for display. Rank positive RNA markers for each cluster against the other cells in that capture. Examine detection inside and outside, same-cell co-detection of lineage markers, RNA depth and competing lineages. The automatic label is a proposal. Save the reviewer’s label and rationale, including unresolved clusters.
-5. **Discover within each reviewed parent lineage.** Start from that lineage’s own count matrix and repeat SCT, variable feature selection, PCA, graph construction and clustering. Examine the resolution table, partition sizes and distinguishing genes against the other cells *within the same parent*. Report weak or technical splits explicitly. In tumors, separate lineage, proliferation, interferon or stress programs, and inferred malignancy. A cluster marker or UMAP position alone does not establish malignancy.
-6. **Publish an English report.** Include a cohort and QC accounting, broad UMAP colored by cluster and lineage using identical coordinates, marker dot plots, parent-specific UMAPs and marker tables, method parameters, and an interpretation with limitations. Link the complete positive-marker rankings (up to 50 per group). The subset of genes on a dot plot is selected for readability. Identify what each color, point area and percentage represents.
-
-## Review and rerun
-
-The `--stage` option can run `qc`, `broad`, `subgroups`, `labels`, or `report` separately. For a reviewed analysis, run through `broad`, inspect the outputs, and then continue. Example:
+## Run
 
 ```bash
-python scripts/run_discovery.py --stage subgroups --sample sample1 \
-  --panel assets/example_lineage_panels_human_tumor.tsv --broad-review broad_review.tsv \
-  --out /project/discovery/sample1
-python scripts/run_discovery.py --stage labels --sample sample1 \
-  --subgroup-review subgroup_review.tsv --out /project/discovery/sample1
-python scripts/run_discovery.py --stage report --sample sample1 --out /project/discovery/sample1
+python scripts/run_dataset.py --input /project/lib/outs/filtered_feature_bc_matrix.h5 \
+  --input-kind cellranger --sample library1 --assay whole-cell --out /project/discovery
 ```
 
-Broad review TSV columns are `cluster, broad_label, reason` and subgroup review columns are `parent, cluster, subgroup_label, reason` (tab-separated). Retain numeric IDs alongside the proposed and reviewed names. After changing broad labels, rerun `subgroups` so each parent is fitted again with the correct cells. Use `labels` for subgroup naming changes only. The run directory contains `qc/`, `analysis/`, `report/report.html`, the input metadata, and the driver command log.
+```bash
+python scripts/run_dataset.py --input /project/study.h5ad --layer counts \
+  --capture-field library_id --assay whole-cell --platform droplet --count-unit umi \
+  --panel /project/lineage_markers.tsv --out /project/discovery
+```
 
-## Optional follow-up analyses
+For a manifest, the required columns are `sample` and `input`. Optional columns include `assay`, `input_kind`, `platform`, `count_unit`, `species`, `panel`, `layer`, and `capture_field`. Relative input and panel paths resolve alongside the manifest.
 
-For reference-free comparisons across captures, resampling stability analyses, marker conservation, or independent clustering algorithms, see [extended modules](references/extended_modules.md). When the user requests a published-reference or ATAC comparison, perform it after the RNA discovery labels have been recorded. Keep its predictions alongside the discovery results. A routine RNA discovery run requires no external reference, network download or cell-label transfer.
+## The three analytical decisions
+
+1. **Quality control.** Give starting and retained counts per capture and each exclusion reason. Inspect feature count and mitochondrial distributions before accepting the configurable starting gates (200 genes and below 20% mitochondrial RNA if measurable). Estimate doublets for droplet UMI captures. For whole cells with matching nuclear-fraction evidence, assess residual empty droplets and flag possible damage. Distinguish upstream cell calling, ambient RNA correction, multiplet filtering and possible damage. For a technology where a test is inapplicable, say so.
+2. **Broad identity.** For known UMI counts fit SCT followed by variable features, PCA, shared nearest neighbors and Louvain. For conventional read counts or unknown units fit log normalization, variable features, scaling and PCA. Inspect resolution sensitivity. Rank positive markers against all other cells in that library and check same-cell co-detection, detection in competing lineages, RNA quality and depth. Record the proposed and reviewed identity, supporting genes and conflicting evidence. Preserve ambiguous groups for review.
+3. **Within-parent identity.** Start again with the reviewed parent's count matrix. Refit normalization, select within-parent variable genes, run PCA, build a new graph and compare resolutions. Contrast the candidate group's RNA with the other cells in its own parent. Record size, distinguishing genes and resolution agreement. By default, also resample 80% of the parent ten times in its own PCA space, rebuild neighbors and recluster. Report median ARI and per-cluster best-match Jaccard with the fit; the default support cutoffs are 0.70 and 0.60 respectively. Examine depth, mitochondrial/ribosomal expression and damage before attributing a split to cell identity. Assess recurrence in independent libraries when available. Retain a single parent when an informative split is unsupported.
+
+## Review and deliver
+
+Open `index.html` for the capture reports. An English report includes QC, the same global UMAP by cluster and assigned lineage, marker dot plots, per-parent UMAPs, methods and downloadable evidence. State dot-size and color scales. Keep up to 50 qualifying positive genes per contrast, with rank, fold change, detection inside and outside, and adjusted P. A cell-level P value from cells in a fitted cluster does not establish replication across individuals.
+
+For staged review, inspect `analysis/broad_annotations.tsv`, `broad_panel_evidence.tsv` and `broad_markers.tsv`. Record broad revisions in a TSV with `cluster`, `broad_label`, `reason`. Subgroup revisions use `parent`, `cluster`, `subgroup_label`, `reason`. Keep the original proposals. Changing a broad identity changes the cells eligible for the corresponding local fits.
+
+```bash
+python scripts/run_discovery.py --stage subgroups --sample library1 --out /project/discovery --broad-review broad_review.tsv
+python scripts/run_discovery.py --stage labels --sample library1 --out /project/discovery --subgroup-review subgroup_review.tsv
+python scripts/run_discovery.py --stage report --sample library1 --out /project/discovery
+```
+
+Record the revision, inputs, parameters, capture IDs and command logs with the outputs. Report how many graph clusters received each label and distinguish a reproducible marker-defined subtype from a provisional expression program.
