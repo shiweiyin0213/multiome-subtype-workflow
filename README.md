@@ -1,52 +1,28 @@
 # multiome-subtype-workflow
 
-A tissue-agnostic workflow for finding and validating cell subtypes in single-nucleus / single-cell RNA-seq or
-10x multiome (RNA + ATAC) data. It is written as an agent skill (`SKILL.md`), but every script also runs on its own
-from the command line.
+Go from a Cell Ranger or CellBender filtered matrix to a report on the cell populations in one library. The default workflow discovers groups from the sample's own RNA, proposes lineage names from marker evidence, accepts documented manual revisions, and repeats the analysis within each lineage.
 
-## Modules
+## Run
 
-| # | Step | Script(s) |
-|---|---|---|
-| 0 | Ambient RNA removal (CellBender), per-library QC (scDblFinder, DropletQC), SCTransform integration | `scripts/cluster/` |
-| 1 | Sequencing-depth audit and broad cell classes | `scripts/broad_classes.py` |
-| 1→2 | Cohort selection | `scripts/select_cohort.py` |
-| 2 | Per-group stability clustering with a DE merge rule | `scripts/run_clustering.py` |
-| 3 | Two-level markers, cross-group panels, discrete-vs-graded shape tests | `scripts/run_markers.py` |
-| 4 | Independent checks (MetaNeighbor; optional scrattch.hicat, SingleR) | `scripts/validate.R` |
-| 5 | Graded comparison with published types | `scripts/compare_reference.py` |
-| 6 | Same-nucleus ATAC programme tests with a positive control | `scripts/atac_gene_activity.py`, `scripts/atac_programme_tests.py` |
-| 7 | Journal-style multi-panel figures | `scripts/figures.py` |
-| 8 | Mini-paper report (HTML + Word + Markdown) with a figure audit | `assets/report_template.md`, `scripts/build_report.py` |
+```bash
+python scripts/run_discovery.py --h5 /data/sample/filtered_feature_bc_matrix.h5 \
+  --input-kind cellranger --assay whole-cell --sample sample1 \
+  --panel assets/example_lineage_panels_human_tumor.tsv --out /project/sample1
+```
 
-Thresholds and the reasons for them are in `references/decision_rules.md`; common pitfalls in `references/lessons.md`.
+For other tissues you can supply a panel TSV with `lineage` and `gene` columns. Separate libraries by capture for doublet calling. See [the skill guide](SKILL.md) for a staged analyst review, starting with CellBender, and nucleus-specific guidance.
 
-## Getting started
+| Stage | Outputs |
+|---|---|
+| RNA QC | Per-cell UMI, feature count and mitochondrial fraction, scDblFinder class and score, droplet assessment where possible, retention table |
+| Broad discovery | SCT graph clusters, UMAP coordinates, candidate labels, panel coexpression and top positive markers |
+| Subgroup discovery | Fresh SCT fit in each eligible parent, resolution sensitivity, UMAP, evidence for each split, reviewable subgroup names and ranked markers |
+| English report | Self-contained HTML with figures, legends, methods and results, plus separate figures and tables |
 
-Read [SKILL.md](SKILL.md) for the run order, input formats, and command examples.
-Start with `python scripts/select_cohort.py --help` after installing the Python requirements.
-For a new library run `python scripts/select_references.py --h5 INPUT.h5 --tissue TISSUE --out plan.json`.
-The router checks RNA genome metadata and Ensembl IDs for human/mouse, then selects compatible entries in
-[`assets/reference_catalog.json`](assets/reference_catalog.json). Its initial catalog covers human sarcoma tissue
-and human tumor T, NK or myeloid comparisons. Specify each target lineage with `--lineage`.
-Run heavy QC and ATAC steps in project scratch space. Module 0 requires a separate CellBender
-installation and a scheduler setup appropriate to your cluster; no site-specific job file is included.
+## Software
 
-Only code, example marker panels, and templates are included. Do not commit sample sheets,
-private inputs, or generated outputs to this repository.
+Use a project environment with Python 3, h5py, numpy, pandas, scipy and matplotlib. The R stage uses Seurat 5, sctransform, glmGamPoi, hdf5r, Matrix, SingleCellExperiment, scDblFinder and BiocParallel. DropletQC and alignment-reading tools are needed for applicable whole-cell droplet diagnostics. CellBender can generate corrected input separately. Use the same package versions and seed for comparisons.
 
-## Requirements
+Run `python scripts/run_discovery.py --help` for CLI options. [Optional modules](references/extended_modules.md) cover multi-library comparisons, validation, external mapping and multiome follow-up. Keep data and private run outputs outside the source repository.
 
-- Python: scanpy, anndata, leidenalg, python-igraph, scikit-misc, scikit-learn, statsmodels, diptest, h5py;
-  pandoc, python-docx and beautifulsoup4 for the report.
-- R: MetaNeighbor, SummarizedExperiment, data.table, Matrix; optional SingleR, scuttle, SingleCellExperiment,
-  scrattch.hicat, mclust.
-- HPC (module 0): CellBender 0.4 container; R with Seurat, scDblFinder, DropletQC, glmGamPoi.
-
-## Status
-
-The revised species router, broad-label workflow, subgroup clustering and reference-profile mapping have also been exercised on human single-cell RNA data. Other modules retain their original validation status. The scrattch.hicat and SingleR branches of `validate.R` still require separate testing.
-
-## License
-
-Released under the [MIT License](LICENSE).
+[MIT license](LICENSE)
