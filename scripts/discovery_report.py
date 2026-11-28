@@ -12,7 +12,6 @@ import numpy as np
 import pandas as pd
 
 from discovery_figures import (
-    plot_broad,
     plot_dot,
     plot_local,
     plot_programs,
@@ -22,6 +21,8 @@ from discovery_figures import (
     sort_key,
     style,
 )
+
+from paper_overview import render_overview, render_plate
 
 CSS = """
 :root{--ink:#182d32;--sub:#4d636a;--accent:#006c64;--line:#cedcda;--light:#edf4f1}
@@ -64,6 +65,27 @@ def read_table(path):
             for k in ["barcode", "cell", "cluster", "subcluster", "parent", "broad_label", "subgroup_label"]
         },
     )
+
+
+def subgroup_plot_values(analysis, markers, fallback):
+    """Keep all local clusters for each eligible gene without loading the whole expression archive."""
+    source = analysis / "subgroup_rna_means.tsv.gz"
+    if markers.empty or not source.exists():
+        return fallback
+    genes = markers[["parent", "gene"]].drop_duplicates()
+    chunks = pd.read_csv(
+        source, sep="\t", usecols=["parent", "cluster", "gene", "pct", "avg_expr"],
+        dtype={"parent": str, "cluster": str, "gene": str}, chunksize=100_000,
+    )
+    matched = []
+    for chunk in chunks:
+        selected = chunk.merge(genes, on=["parent", "gene"], how="inner", validate="many_to_one")
+        if not selected.empty:
+            matched.append(selected)
+    if not matched:
+        return fallback
+    contrasts = pd.concat(matched, ignore_index=True)
+    return pd.concat([contrasts, fallback.loc[~fallback.parent.isin(contrasts.parent)]], ignore_index=True)
 
 
 def data_uri(path, mime):
@@ -260,6 +282,7 @@ def render(args):
     sm = read_table(analysis / "subgroup_markers.tsv")
     bd = read_table(analysis / "broad_dot.tsv")
     sd = read_table(analysis / "subgroup_dot.tsv")
+    local_expression = subgroup_plot_values(analysis, sm, sd)
     ba = read_table(analysis / "broad_annotations.tsv")
     sa = read_table(analysis / "subgroup_annotations.tsv")
     status = read_table(analysis / "subgroup_status.tsv")
@@ -439,20 +462,35 @@ def render(args):
     b.append('<h2 id="broad">Broad cell populations</h2>')
     b.append(
         f"<p>Broad clusters contained {int(broad.cluster.value_counts().min()):,} to {int(broad.cluster.value_counts().max()):,} cells. "
-        "Cells with related working identities share a color in the first panel. The second panel retains their individual cluster IDs.</p>"
+        "Related clusters share a working identity. The overview pairs each identity with its abundance and its RNA evidence.</p>"
     )
     broad_text_file = results / "review" / "broad_interpretation.txt"
     broad_text = text_lines(broad_text_file) if broad_text_file.exists() else []
     if broad_text:
         b.append("<p>" + esc(broad_text[0]) + "</p>")
-    broadstem = f"fig{len(report.manifest)+1:02d}_global_embedding"
-    plot_broad(broad, figdir / broadstem)
+    broadstem = f"fig{len(report.manifest) + 1:02d}_broad_overview"
+    plate = render_overview(analysis, figdir / broadstem, sample=args.sample, unit=unit)
+    overview_markers = read_table(plate["markers"])
     report.figure(
         broadstem,
-        "Broad identities on the global expression map",
-        f"Both views show the same UMAP coordinates for all {n:,} cells. Letters identify the broad labels and numbers identify the original graph clusters. Each dot is one cell. Values in the key are cell counts.",
-        f"Paired global UMAPs of {n:,} cells showing {len(counts)} working identities and {num_clusters} expression clusters.",
+        "Broad cell populations and their marker evidence",
+        f"A shows all {n:,} retained {unit} on their original RNA UMAP. B gives the composition of this capture. "
+        "C shows up to three representative genes per identity. The display prioritizes measured lineage-panel genes, "
+        "then positive cluster markers, and assigns each displayed gene to one group. Dot area gives the fraction with detected RNA. "
+        + (
+            "Color shows each gene’s standardized mean expression across identities. Read down each gene column. "
+            if len(counts) > 1
+            else "For the single identity, color gives the absolute log1p mean normalized expression. "
+        )
+        + "The accompanying tables give the expression, detection and selection evidence.",
+        f"RNA UMAP, composition, and marker expression for {len(counts)} identities in {args.sample}.",
     )
+    for key, title in [
+        ("composition", "Broad composition (counts and fractions)"),
+        ("dots", "Broad overview marker expression and detection"),
+        ("markers", "Broad overview marker selection"),
+    ]:
+        report.export("overview_" + key, read_table(plate[key]), title)
     b.extend("<p>" + esc(line) + "</p>" for line in broad_text[1:])
     b.append(
         "<h3>Library-derived marker evidence</h3><p>"
@@ -468,43 +506,30 @@ def render(args):
     )
     order = sorted(broad.cluster.unique(), key=sort_key)
     labels = dict(zip(ba.cluster, ba.broad_label))
-    gene_lists = []
+    gene_lists = [
+        dict(scope="broad overview", parent="all", display_order=i, gene=gene)
+        for i, gene in enumerate(overview_markers.gene.drop_duplicates(), 1)
+    ]
 
-    def add_dot(dot, markers, order, lab, stem, parent):
-        genes = plot_dot(dot, markers, order, lab, figdir / stem, unit)
-        if not genes:
-            return
-        descriptive = markers.empty
-        scope = "other cells in this lineage" if parent else "all other retained cells"
-        caption = (
-            f"Each row is one expression cluster, compared with {scope} for marker selection. "
-            f"Genes were taken in rank order from each cluster, skipping genes already displayed. "
-            f"Dot area gives the percentage of cells with detected RNA. Color gives ln(1 + mean counts per 10,000 RNA {count_unit}), including cells with zero expression. "
-            f"The color scale applies to this figure. Zero detection has zero area."
+    # Graph-cluster contrasts remain available when several clusters share one broad identity.
+    marker_stem = f"fig{len(report.manifest)+1:02d}_global_markers"
+    genes = plot_dot(bd, bm, order, labels, figdir / marker_stem, unit)
+    if genes:
+        marker_caption = (
+            "Each row compares one original graph cluster with all other retained cells. Genes follow their positive "
+            "marker rank within each cluster, skipping genes already displayed."
+            if not bm.empty else
+            "The plot shows up to eight detected genes with the highest mean expression in the available panel. "
+            "A differential marker contrast was unavailable."
         )
-        title = (
-            f"Positive subgroup markers in {parent}"
-            if parent
-            else "Positive markers across the global clusters"
-        )
-        if descriptive:
-            title = f"Descriptive RNA expression in {parent}" if parent else "Descriptive RNA expression"
-            caption = (
-                "No positive differential marker contrast was available. The plot shows up to eight detected genes in the supplied panel with the highest mean expression across groups. "
-                "Dot area gives detection percentage and color gives ln(1 + mean counts per 10,000 library counts), including cells with zero expression."
-            )
         report.figure(
-            stem,
-            title,
-            caption,
-            f"{len(genes)} selected genes in {len(order)} clusters. Dot area encodes detection percentage and color encodes mean normalized RNA.",
+            marker_stem, "RNA expression in the original graph clusters", marker_caption
+            + " Dot area gives the percentage with detected RNA. Color gives ln(1 + mean normalized RNA per 10,000 counts), "
+              "including cells with zero expression.",
+            f"Detection and normalized expression for {len(genes)} genes and {len(order)} graph clusters.",
         )
-        gene_lists.extend(
-            dict(scope="subgroup" if parent else "broad", parent=parent or "all", display_order=i + 1, gene=g)
-            for i, g in enumerate(genes)
-        )
-
-    add_dot(bd, bm, order, labels, f"fig{len(report.manifest)+1:02d}_global_markers", None)
+        gene_lists.extend(dict(scope="broad graph clusters", parent="all", display_order=i, gene=g)
+                          for i, g in enumerate(genes, 1))
     program_file = results / "review" / "program_evidence.tsv"
     if program_file.exists():
         evidence = read_table(program_file)
@@ -614,7 +639,7 @@ def render(args):
         cell = local[local.parent == parent]
         ann = sa[sa.parent == parent]
         mk = sm[sm.parent == parent]
-        dot = sd[sd.parent == parent]
+        dot = local_expression[local_expression.parent == parent]
         order = sorted(cell.subcluster.unique(), key=sort_key)
         b.append(f"<h3>{esc(parent)}</h3>")
         selected = cell.subcluster.value_counts()
@@ -680,15 +705,59 @@ def render(args):
             if examples:
                 b.append("<p>" + ". ".join(examples) + ".</p>")
         stem = f"lineage_{i:02d}_{slug(parent)}"
-        plot_local(cell, parent, figdir / (stem + "_embedding"), unit)
-        report.figure(
-            stem + "_embedding",
-            f"Local embedding of {parent} cells",
-            f"UMAP was fitted within the {parent} compartment ({len(cell):,} cells). Labels refer to this local graph. Each dot is one retained cell.",
-            f"Local UMAP of {len(cell):,} cells assigned to {parent}, showing {len(order)} groups.",
-        )
-        labels = {key: short_label(label, parent) for key, label in zip(ann.cluster, ann.subgroup_label)}
-        add_dot(dot, mk, order, labels, stem + "_markers", parent)
+        labels = {
+            key: short_label(label, parent)
+            for key, label in zip(ann.cluster, ann.subgroup_label)
+        }
+        if len(order) > 1 and not dot.empty:
+            plotted = cell[["barcode", "subcluster", "umap_1", "umap_2"]].rename(
+                columns={"subcluster": "cluster"}
+            )
+            plotted["broad_label"] = plotted.cluster.map(
+                lambda key: (
+                    f"{key} · {labels[key]}" if accepted else f"Graph group {key}"
+                )
+            )
+            local_plate = render_plate(
+                plotted,
+                dot,
+                mk,
+                figdir / stem,
+                unit=unit,
+                scope="local",
+                sample=args.sample,
+            )
+            local_markers = read_table(local_plate["markers"]).gene.drop_duplicates()
+            gene_lists.extend(
+                dict(scope="subgroup", parent=parent, display_order=i, gene=g)
+                for i, g in enumerate(local_markers, 1)
+            )
+            report.export(
+                stem + "_expression",
+                read_table(local_plate["dots"]),
+                f"{parent}: within-lineage marker expression and detection",
+            )
+            report.figure(
+                stem,
+                f"Local RNA structure in {parent}",
+                f"A gives the local UMAP of {len(cell):,} {unit}. B gives the number in each graph group. "
+                "C pairs the groups with representative positive markers from the within-parent contrasts. "
+                "Dot area measures detection and color measures relative expression within each gene. "
+                + (
+                    "This partition met the recorded support criteria."
+                    if accepted
+                    else "These graph group IDs describe an exploratory partition. The biological label remains the parent."
+                ),
+                f"Local UMAP, composition and RNA evidence for {len(order)} groups of {parent}.",
+            )
+        else:
+            plot_local(cell, parent, figdir / (stem + "_embedding"), unit)
+            report.figure(
+                stem + "_embedding",
+                f"Local embedding of {parent}",
+                f"The {len(cell):,} {unit} are shown on their local RNA UMAP. Each point represents one retained profile.",
+                f"Local UMAP of {len(cell):,} {unit} assigned to {parent}.",
+            )
         auto = fine_proposals[fine_proposals.parent == parent] if fine_proposals is not None else None
         if len(ann):
             b.append(

@@ -17,7 +17,7 @@ Open **index.html**. Use `--input` for a 10x H5, Matrix Market directory, gene-b
 
 Known UMI counts use SCT. Conventional read counts use log normalization. Human and mouse have small starter panels of common lineages. The analyst can supply a custom marker panel for any tissue or organism. Unknown populations retain their observed markers and an unresolved identity. No atlas download or label transfer is required.
 
-The English report includes embedded figures, exportable plots and downloadable tables. Full positive-marker rankings include up to 50 genes per contrast. Each figure provides representative genes and the reason for their selection. New biological types require further evidence beyond a single library.
+The English report pairs each RNA UMAP with population counts and a grouped marker dot plot. Positive-marker tables link the displayed genes to their expression, detection and rank. Each fitted lineage has a local figure, and the report distinguishes supported splits from diagnostic graph groups. Figures are embedded and available as PDF beside downloadable tables. Full positive-marker rankings include up to 50 genes per contrast. Each figure provides representative genes and the reason for their selection. New biological types require further evidence beyond a single library.
 
 ## Environment
 

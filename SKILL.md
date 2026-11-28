@@ -46,7 +46,7 @@ For a manifest, the required columns are `sample` and `input`. Optional columns 
 
 ## Review and deliver
 
-Open `index.html` for the capture reports. An English report includes QC, the same global UMAP by cluster and assigned lineage, marker dot plots, per-parent UMAPs, methods and downloadable evidence. State dot-size and color scales. Keep up to 50 qualifying positive genes per contrast, with rank, fold change, detection inside and outside, and adjusted P. A cell-level P value from cells in a fitted cluster does not establish replication across individuals.
+Open `index.html` for the capture reports. An English report includes QC, a broad identity UMAP paired with its population composition and marker expression, per-parent plates pairing local groups with within-lineage marker evidence, methods and downloadable tables. For each plate export the counts, displayed genes and underlying dot values. Color shows gene-wise relative expression and dot area shows detection. Preserve native embedding coordinates and include unresolved identities. Keep failed local splits labeled as diagnostic graph groups. State dot-size and color scales. Keep up to 50 qualifying positive genes per contrast, with rank, fold change, detection inside and outside, and adjusted P. A cell-level P value from cells in a fitted cluster does not establish replication across individuals.
 
 For staged review, inspect `analysis/broad_annotations.tsv`, `broad_panel_evidence.tsv` and `broad_markers.tsv`. Record broad revisions in a TSV with `cluster`, `broad_label`, `reason`. Subgroup revisions use `parent`, `cluster`, `subgroup_label`, `reason`. Keep the original proposals. Changing a broad identity changes the cells eligible for the corresponding local fits.
 
