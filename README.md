@@ -25,6 +25,10 @@ Thresholds and the reasons for them are in `references/decision_rules.md`; commo
 
 Read [SKILL.md](SKILL.md) for the run order, input formats, and command examples.
 Start with `python scripts/select_cohort.py --help` after installing the Python requirements.
+For a new library run `python scripts/select_references.py --h5 INPUT.h5 --tissue TISSUE --out plan.json`.
+The router checks RNA genome metadata and Ensembl IDs for human/mouse, then selects compatible entries in
+[`assets/reference_catalog.json`](assets/reference_catalog.json). Its initial catalog covers human sarcoma tissue
+and human tumor T, NK or myeloid comparisons. Specify each target lineage with `--lineage`.
 Run heavy QC and ATAC steps in project scratch space. Module 0 requires a separate CellBender
 installation and a scheduler setup appropriate to your cluster; no site-specific job file is included.
 
@@ -41,7 +45,7 @@ private inputs, or generated outputs to this repository.
 
 ## Status
 
-Tested on simulated data only. The scrattch.hicat and SingleR steps of `validate.R` have not been tested yet.
+The revised species router, broad-label workflow, subgroup clustering and reference-profile mapping have also been exercised on human single-cell RNA data. Other modules retain their original validation status. The scrattch.hicat and SingleR branches of `validate.R` still require separate testing.
 
 ## License
 

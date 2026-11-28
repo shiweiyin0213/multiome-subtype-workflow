@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "example_panels": [
+    {"species": "human", "context": "tumor", "path": "assets/example_lineage_panels_human_tumor.tsv"},
+    {"species": "mouse", "tissues": ["inner ear", "vestibular ganglion", "cochlea"], "path": "assets/example_lineage_panels_mouse.tsv"}
+  ],
+  "references": [
+    {
+      "id": "sarcoma_subramanian",
+      "species": "human",
+      "context": "tumor",
+      "tissues": ["sarcoma", "sarcoma tumor", "soft tissue sarcoma", "soft-tissue sarcoma", "leiomyosarcoma", "undifferentiated pleomorphic sarcoma"],
+      "scope": "Whole tissue, seven leiomyosarcoma or undifferentiated pleomorphic sarcoma samples. Malignant-like calls need independent tumor evidence.",
+      "accession": "GSE212527",
+      "source": "https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE212527",
+      "files": ["GSE212527_RAW.tar", "GSE212527_Cell.Annotations.txt.gz"]
+    },
+    {
+      "id": "pan_t_zheng",
+      "species": "human",
+      "context": "tumor",
+      "lineage": "T",
+      "scope": "Confirmed T cells, CD4 and CD8. Filter by tumor location and retain the author's meta.cluster label.",
+      "accession": "10.5281/zenodo.5461803",
+      "source": "https://zenodo.org/records/5461803",
+      "files": ["data.expression.tar.gz", "data.metaInfo.tar.gz"],
+      "alternative": {
+        "accession": "GSE156728",
+        "source": "https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE156728",
+        "scope": "Newly profiled subset. Match CD4 and CD8 per-cancer 10x matrices to the author metadata, retain tumor samples and record included donors."
+      }
+    },
+    {
+      "id": "pan_nk_tang",
+      "species": "human",
+      "context": "tumor",
+      "lineage": "NK",
+      "scope": "NK candidates. Filter meta_tissue_in_paper to Tumor and use the deposited celltype label. Check raw/X scale by source study and platform before building a count-based reference.",
+      "accession": "10.5281/zenodo.10163908",
+      "source": "https://zenodo.org/records/10163908",
+      "files": ["comb_CD56_CD16_NK.h5ad.gz"]
+    },
+    {
+      "id": "pan_myeloid_cheng",
+      "species": "human",
+      "context": "tumor",
+      "lineage": "myeloid",
+      "scope": "Confirmed myeloid cells. GEO contains the newly profiled subset of the pan-cancer study.",
+      "accession": "GSE154763",
+      "source": "https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE154763"
+    }
+  ]
+}
