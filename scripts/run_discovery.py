@@ -17,7 +17,7 @@ def parser(dataset=False):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument(
         "--stage",
-        choices=["all", "qc", "broad", "subgroups", "labels", "report"],
+        choices=["all", "qc", "broad", "subgroups", "labels", "annotate", "report"],
         default="all",
     )
     p.add_argument(
@@ -93,6 +93,12 @@ def parser(dataset=False):
         type=Path,
         help="Optional evidence-reviewed English interpretation",
     )
+    p.add_argument("--annotations", choices=["both", "celltypist", "singler", "none"], default="both")
+    p.add_argument("--celltypist-model", default="auto", help="Official model name or trusted local model file")
+    p.add_argument("--celltypist-scope", choices=["auto", "immune", "all"], default="auto")
+    p.add_argument("--singler-reference", default="auto", help="celldex reference or local labeled reference RDS")
+    p.add_argument("--celltypist-python", default=sys.executable, help="Python with CellTypist installed")
+    p.add_argument("--singler-rscript", default="Rscript", help="Rscript with SingleR and celldex installed")
     return p
 
 
@@ -126,7 +132,7 @@ def main():
     a = p.parse_args()
     a.out = a.out.resolve()
     a.out.mkdir(parents=True, exist_ok=True)
-    stages = ["qc", "broad", "subgroups", "report"] if a.stage == "all" else [a.stage]
+    stages = ["qc", "broad", "subgroups", "annotate", "report"] if a.stage == "all" else [a.stage]
     if a.panel and not a.panel.is_file():
         p.error(f"Cannot read marker panel: {a.panel}")
     if a.stage == "labels" and a.subgroup_review is None:
@@ -278,6 +284,12 @@ def main():
                 optional(cmd, "--broad-review", a.broad_review)
             if stage in ("subgroups", "labels"):
                 optional(cmd, "--subgroup-review", a.subgroup_review)
+        elif stage == "annotate":
+            cmd = [sys.executable, SCRIPTS / "reference_annotations.py", "--results", a.out,
+                   "--species", saved.get("species", "unknown"), "--methods", a.annotations,
+                   "--celltypist-model", a.celltypist_model, "--celltypist-scope", a.celltypist_scope,
+                   "--singler-reference", a.singler_reference, "--cores", a.cores,
+                   "--celltypist-python", a.celltypist_python, "--singler-rscript", a.singler_rscript]
         else:
             cmd = [
                 sys.executable,

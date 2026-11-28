@@ -16,12 +16,15 @@ from discovery_figures import (
     plot_local,
     plot_programs,
     plot_qc,
+    plot_qc_joint,
     plot_screen,
     short_label,
     sort_key,
     style,
 )
 
+from paper_heatmap import render_marker_heatmap
+from reference_report import add_reference_section
 from paper_overview import render_overview, render_plate
 
 CSS = """
@@ -247,6 +250,22 @@ class Report:
         )
 
 
+def add_heatmap(report, cells, markers, expression, stem, scope, unit, local=False):
+    axes = {"cluster_col": "subcluster", "label_col": "subgroup_label"} if local else {}
+    output = render_marker_heatmap(cells, markers, expression, report.figdir / stem,
+                                   scope=scope, unit=unit, **axes)
+    if not output["pages"]:
+        report.body.append(f"<p>Marker heatmap unavailable. {esc(output['reason'])}</p>")
+        return
+    for page in output["pages"]:
+        report.figure(Path(page).name, f"Ranked marker expression in {scope}",
+                      "Columns are genes and rows are graph clusters. Up to five markers per cluster are drawn from the positive ranks, with adjusted P < 0.05 and higher within-cluster detection. Each gene appears once. Colors show gene-wise z-scores across group means, clipped at ±2. Tables retain unclipped values, normalized expression and detection.",
+                      f"Gene-by-group RNA expression heatmap for {scope}.")
+    for key, title in [("matrix_path", "expression matrix"), ("markers_path", "displayed marker ranks")]:
+        if output[key]:
+            report.export(stem + "_" + key, read_table(output[key]), f"{scope} heatmap {title}")
+
+
 def specimen_language(text, unit):
     if unit != "nuclei":
         return text
@@ -369,6 +388,7 @@ def render(args):
             for i, t in [
                 ("qc", "Quality control"),
                 ("broad", "Broad populations"),
+                ("references", "Automatic annotation"),
                 ("lineages", "Within-lineage results"),
                 ("scope", "Interpretation"),
                 ("methods", "Methods"),
@@ -417,13 +437,22 @@ def render(args):
         + " Dotted lines identify the thresholds. RNA and gene counts use logarithmic spacing when all values are positive.",
         f"{n:,} of {total:,} profiles retained. Distributions show the measured quality metrics.",
     )
-    if tested_doublet and "scDblFinder.score" in qc and qc["scDblFinder.score"].notna().any():
+    plot_qc_joint(qc, cut_features, cut_mt, figdir / "qc_depth_quality", unit, count_unit)
+    report.figure("qc_depth_quality", "RNA depth and quality before and after filtering",
+                  "Each point represents one input profile. The first panel plots detected genes against RNA depth. When measured, the second plots mitochondrial fraction against depth. Colors show retention and dashed lines mark the QC thresholds.",
+                  "Depth, RNA complexity and measured mitochondrial fraction by QC outcome.")
+    has_scores = tested_doublet and "scDblFinder.score" in qc and qc["scDblFinder.score"].notna().any()
+    droplet_cols = ["nuclear_fraction", "dropletqc_empty_candidate", "dropletqc_damage"]
+    screened = all(c in qc for c in droplet_cols) and qc[droplet_cols].dropna().shape[0] > 0
+    if has_scores or screened:
         has_droplets = plot_screen(qc, figdir / "doublet_droplet_screen", unit, count_unit)
         title = "Doublet and droplet assessment" if has_droplets else "Doublet assessment"
         caption = (
             "Score distributions use 30 equal-width bins and express each bin as a percentage of the singlet or doublet calls. "
             "The legend gives the number of barcodes in each call."
         )
+        if not has_scores:
+            title, caption = "Droplet assessment", ""
         if has_droplets:
             caption += (
                 " The scatterplot shows singlets assessed for residual empty droplets. Nuclear fraction and RNA depth entered the droplet models. "
@@ -435,6 +464,10 @@ def render(args):
             caption,
             title + " showing the recorded calls and their measured QC evidence.",
         )
+    if not screened:
+        reason = ("This is a nuclei preparation, for which the whole-cell damage model is inapplicable."
+                  if unit == "nuclei" else "This run has no evaluable whole-cell nuclear-fraction droplet assessment.")
+        b.append("<p><strong>DropletQC</strong>  " + reason + "</p>")
     threshold_file = qcdir / "qc_threshold_sensitivity.tsv"
     if threshold_file.exists():
         threshold = read_table(threshold_file)
@@ -530,6 +563,9 @@ def render(args):
         )
         gene_lists.extend(dict(scope="broad graph clusters", parent="all", display_order=i, gene=g)
                           for i, g in enumerate(genes, 1))
+    broad_means = analysis / "broad_rna_means.tsv.gz"
+    add_heatmap(report, broad, bm, broad_means if broad_means.exists() else bd,
+                "broad_heatmap", "broad graph clusters", unit)
     program_file = results / "review" / "program_evidence.tsv"
     if program_file.exists():
         evidence = read_table(program_file)
@@ -601,6 +637,9 @@ def render(args):
         ]
         depth_headers["damage"] = "Damage flags / assessed"
     b.append(table(depth_show, depth_headers))
+    reference_start = len(b)
+    add_reference_section(report, results, broad, sub)
+    reference_end = len(b)
     b.append('<h2 id="lineages">Within-lineage expression states</h2>')
     b.append(
         f"<p>Cells grouped by broad identity were evaluated for a fresh graph fit. "
@@ -758,6 +797,8 @@ def render(args):
                 f"The {len(cell):,} {unit} are shown on their local RNA UMAP. Each point represents one retained profile.",
                 f"Local UMAP of {len(cell):,} {unit} assigned to {parent}.",
             )
+        if len(order) > 1:
+            add_heatmap(report, cell, mk, dot, stem + "_heatmap", parent, unit, local=True)
         auto = fine_proposals[fine_proposals.parent == parent] if fine_proposals is not None else None
         if len(ann):
             b.append(
@@ -800,7 +841,7 @@ def render(args):
     else:
         raise FileNotFoundError("A clustering methods.txt or --methods-file is required")
     b.append(
-        "<p>Expression panels and enrichment statistics were calculated from this library. The figure archive includes the coordinates, per-cluster expression summaries, reviewed labels and underlying positive marker ranks. No external atlas entered clustering or annotation.</p>"
+        "<p>Expression panels and enrichment statistics were calculated from this library. The figure archive includes the coordinates, per-cluster expression summaries, reviewed labels and underlying positive marker ranks. Reference predictions are evaluated after the RNA graph and within-parent fits.</p>"
     )
     sweep = analysis / "resolution_sweep.tsv"
     if sweep.exists():
@@ -830,7 +871,8 @@ def render(args):
             else ""
         )
         + '<li>Becht et al. Dimensionality reduction for visualizing single-cell data using UMAP. <a href="https://doi.org/10.1038/nbt.4314">Nature Biotechnology</a>.</li>'
-        + '<li>Kassis et al. Scientific Agent Skills, visualization workflow. <a href="https://doi.org/10.48550/arXiv.2609.00065">arXiv</a>.</li></ul>'
+        + '<li>Domínguez Conde et al. Cross-tissue immune cell analysis reveals tissue-specific features in humans. <a href="https://doi.org/10.1126/science.abl5197">Science</a>.</li>'
+        + '<li>Aran et al. Reference-based analysis of lung single-cell sequencing reveals a transitional profibrotic macrophage. <a href="https://doi.org/10.1038/s41590-018-0276-y">Nature Immunology</a>.</li></ul>'
     )
     report.export(
         "broad_top50_annotated",
@@ -924,8 +966,8 @@ def render(args):
         + CSS
         + "</style></head><body><main>"
         + "".join(
-            specimen_language(piece, unit) if not piece.startswith("<h3>Method references") else piece
-            for piece in b
+            specimen_language(piece, unit) if (i < reference_start or i >= reference_end) and not piece.startswith("<h3>Method references") else piece
+            for i, piece in enumerate(b)
         )
         + "</main></body></html>",
         encoding="utf-8",

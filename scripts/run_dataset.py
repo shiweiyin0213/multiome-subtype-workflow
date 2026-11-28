@@ -50,9 +50,15 @@ def records_for(args):
             "count_unit",
             "context",
             "tissue",
+            "annotations",
+            "celltypist_scope",
         ):
             if row.get(key):
                 setattr(local, key, row[key])
+        for key in ("singler_reference", "celltypist_model"):
+            if row.get(key):
+                candidate = sheet.parent / row[key]
+                setattr(local, key, str(candidate.resolve()) if candidate.is_file() else row[key])
         if row.get("cell_metadata"):
             local.cell_metadata = (sheet.parent / row["cell_metadata"]).resolve()
         if row.get("panel"):
@@ -200,6 +206,12 @@ def main():
             "subgroup_review",
             "methods_file",
             "interpretation_file",
+            "annotations",
+            "celltypist_model",
+            "celltypist_scope",
+            "singler_reference",
+            "celltypist_python",
+            "singler_rscript",
         ):
             value = getattr(local, key)
             if value is not None and value != "":

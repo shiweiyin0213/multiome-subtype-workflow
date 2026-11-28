@@ -1,11 +1,11 @@
 ---
 name: multiome-subtype-workflow
-description: Perform RNA quality control, de novo broad cell-type annotation, and within-lineage subgroup discovery on single-cell or single-nucleus count datasets. Accepts Cell Ranger, CellBender, Matrix Market, AnnData and raw-count Seurat or SingleCellExperiment inputs. Produces English reports with UMAPs, marker dot plots, ranked genes and review decisions.
+description: Perform RNA quality control, de novo broad cell-type annotation, and within-lineage subgroup discovery on single-cell or single-nucleus count datasets. Accepts Cell Ranger, CellBender, Matrix Market, AnnData and raw-count Seurat or SingleCellExperiment inputs. Adds CellTypist and SingleR reference annotations and produces English reports with QC plots, UMAPs, marker dot plots, heatmaps and ranked genes.
 ---
 
 # Single-cell RNA discovery
 
-Deliver three results for each capture: the cells retained by QC, broad cell identities with expression evidence, and the finer groups distinguishable within each reviewed parent. Keep counts, barcodes and reports in the user's private project. The default run fits the user's own expression data without external label transfer.
+Deliver three results for each capture: the cells retained by QC, broad cell identities with expression evidence, and the finer groups distinguishable within each reviewed parent. Keep counts, barcodes and reports in the user's private project. The default run fits the user's own RNA graphs, then compares the resulting identities with CellTypist and SingleR. Install the reference software and select a model appropriate to the species and tissue. See [reference annotation, setup and interpretation](references/automatic_annotation.md).
 
 ## Establish the inputs
 
@@ -46,13 +46,14 @@ For a manifest, the required columns are `sample` and `input`. Optional columns 
 
 ## Review and deliver
 
-Open `index.html` for the capture reports. An English report includes QC, a broad identity UMAP paired with its population composition and marker expression, per-parent plates pairing local groups with within-lineage marker evidence, methods and downloadable tables. For each plate export the counts, displayed genes and underlying dot values. Color shows gene-wise relative expression and dot area shows detection. Preserve native embedding coordinates and include unresolved identities. Keep failed local splits labeled as diagnostic graph groups. State dot-size and color scales. Keep up to 50 qualifying positive genes per contrast, with rank, fold change, detection inside and outside, and adjusted P. A cell-level P value from cells in a fitted cluster does not establish replication across individuals.
+Open `index.html` for the capture reports. Inspect the per-barcode QC flow and distributions, depth–complexity and mitochondrial scatterplots, and available doublet and empty-droplet evidence. Use the broad and local ranked-marker heatmaps with their underlying expression matrices. Examine the two reference UMAPs, cluster-wise predicted-label distributions, score definitions, scope and per-barcode calls. An unresolved tissue population can receive a closest healthy reference label while its working identity remains unresolved. An English report includes QC, a broad identity UMAP paired with its population composition and marker expression, per-parent plates pairing local groups with within-lineage marker evidence, methods and downloadable tables. For each plate export the counts, displayed genes and underlying dot values. Color shows gene-wise relative expression and dot area shows detection. Preserve native embedding coordinates and include unresolved identities. Keep failed local splits labeled as diagnostic graph groups. State dot-size and color scales. Keep up to 50 qualifying positive genes per contrast, with rank, fold change, detection inside and outside, and adjusted P. A cell-level P value from cells in a fitted cluster does not establish replication across individuals.
 
 For staged review, inspect `analysis/broad_annotations.tsv`, `broad_panel_evidence.tsv` and `broad_markers.tsv`. Record broad revisions in a TSV with `cluster`, `broad_label`, `reason`. Subgroup revisions use `parent`, `cluster`, `subgroup_label`, `reason`. Keep the original proposals. Changing a broad identity changes the cells eligible for the corresponding local fits.
 
 ```bash
 python scripts/run_discovery.py --stage subgroups --sample library1 --out /project/discovery --broad-review broad_review.tsv
 python scripts/run_discovery.py --stage labels --sample library1 --out /project/discovery --subgroup-review subgroup_review.tsv
+python scripts/run_discovery.py --stage annotate --sample library1 --out /project/discovery --annotations both
 python scripts/run_discovery.py --stage report --sample library1 --out /project/discovery
 ```
 

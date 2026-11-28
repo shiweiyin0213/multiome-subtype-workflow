@@ -1,4 +1,4 @@
-"""The default discovery path must not dispatch a reference mapper."""
+"""Clustering precedes the independent annotation stage."""
 
 import json
 from pathlib import Path
@@ -54,7 +54,7 @@ class DiscoveryDriverTest(unittest.TestCase):
                 run_discovery.main()
             info = json.loads((Path(tmp) / "discovery_input.json").read_text())
         self.assertEqual(info["input_kind"], "cellbender")
-        self.assertEqual([i[0] for i in probes], ["qc", "broad", "subgroups", "report"])
+        self.assertEqual([i[0] for i in probes], ["qc", "broad", "subgroups", "annotate", "report"])
         self.assertEqual(probes[0][1][probes[0][1].index("--species") + 1], "human")
         self.assertEqual(probes[1][1][probes[1][1].index("--stage") + 1], "broad")
         self.assertEqual(probes[2][1][probes[2][1].index("--stage") + 1], "subgroups")

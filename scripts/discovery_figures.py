@@ -122,7 +122,7 @@ def plot_qc(qc, flow, cut_features, cut_mt, stem, unit="cells", count_unit="UMIs
         [None, cut_features, cut_mt],
     ):
         for label, mask, color, ls in [
-            ("All called", np.ones(len(qc), dtype=bool), GREY, "-"),
+            ("All input", np.ones(len(qc), dtype=bool), GREY, "-"),
             ("Retained", qc.retained_flag, TEAL, "--"),
         ]:
             v = np.sort(qc.loc[mask, col].dropna().values)
@@ -161,36 +161,77 @@ def plot_qc(qc, flow, cut_features, cut_mt, stem, unit="cells", count_unit="UMIs
     save(fig, str(stem))
 
 
+def plot_qc_joint(qc, cut_features, cut_mt, stem, unit="cells", count_unit="UMIs"):
+    """Plot every input profile with both measured coordinates; preserve zero-depth profiles."""
+    panels = [("nFeature_RNA", "Detected genes", cut_features)]
+    if "percent.mt" in qc and qc["percent.mt"].notna().any():
+        panels.append(("percent.mt", "Mitochondrial " + count_unit + " (%)", cut_mt))
+    depth = pd.to_numeric(qc.nCount_RNA, errors="raise")
+    fig, axs = plt.subplots(1, len(panels), figsize=(5.05 * len(panels), 4.0),
+                            constrained_layout=True, squeeze=False)
+    for i, (col, ylabel, cutoff) in enumerate(panels):
+        ax = axs[0, i]
+        y = pd.to_numeric(qc[col], errors="raise")
+        measured = depth.notna() & y.notna()
+        if (depth[measured] < 0).any() or (y[measured] < 0).any():
+            raise ValueError("Depth and QC metrics must be nonnegative.")
+        for status, name, color in [(True, "Retained", TEAL), (False, "Excluded", GOLD)]:
+            subset = measured & (qc.retained_flag == status)
+            ax.scatter(depth[subset], y[subset], s=6, alpha=0.4, color=color, linewidths=0,
+                       rasterized=True, label=f"{name} ({subset.sum():,})")
+        if measured.any():
+            # symlog includes any measured zeros in its linear interval around zero.
+            if depth[measured].min() > 0:
+                ax.set_xscale("log")
+            else:
+                ax.set_xscale("symlog", linthresh=1)
+            if col == "nFeature_RNA":
+                if y[measured].min() > 0:
+                    ax.set_yscale("log")
+                else:
+                    ax.set_yscale("symlog", linthresh=1)
+        if cutoff is not None and np.isfinite(cutoff):
+            ax.axhline(cutoff, ls="--", color=INK, lw=0.85, label=f"QC threshold ({cutoff:g})")
+        ax.set_xlabel("Library size (" + count_unit + ")")
+        ax.set_ylabel(ylabel)
+        ax.set_title(("A   RNA complexity" if i == 0 else "B   Mitochondrial fraction"), loc="left")
+        ax.grid(color="#dfe6e5", lw=0.5)
+        ax.set_axisbelow(True)
+        if not measured.all():
+            ax.text(0.99, 0.02, f"{(~measured).sum():,} {unit} missing a coordinate",
+                    transform=ax.transAxes, ha="right", va="bottom", fontsize=8, color=MUTED)
+        ax.legend(loc="upper left", markerscale=2, frameon=True, framealpha=0.9,
+                  facecolor="white", edgecolor="none", fontsize=8)
+    save(fig, str(stem))
+
+
 def plot_screen(qc, stem, unit="cells", count_unit="UMIs"):
-    score = qc.loc[qc["scDblFinder.class"].isin(["singlet", "doublet"])].dropna(subset=["scDblFinder.score"])
-    screened = pd.DataFrame()
-    if "dropletqc_empty_candidate" in qc and "nuclear_fraction" in qc:
+    score, screened = pd.DataFrame(), pd.DataFrame()
+    if {"scDblFinder.class", "scDblFinder.score"}.issubset(qc):
+        score = qc.loc[qc["scDblFinder.class"].isin(["singlet", "doublet"])].dropna(subset=["scDblFinder.score"])
+    if {"dropletqc_empty_candidate", "nuclear_fraction", "dropletqc_damage"}.issubset(qc):
         screened = qc.loc[qc.dropletqc_empty_candidate.notna() & qc.nuclear_fraction.notna()].copy()
-    ncols = 2 if len(screened) else 1
+    if score.empty and screened.empty:
+        return False
+    ncols = int(not score.empty) + int(not screened.empty)
     fig, axes = plt.subplots(
         1, ncols, figsize=(9.5 if ncols == 2 else 6.5, 3.9), constrained_layout=True, squeeze=False
     )
-    ax = axes[0, 0]
-    edges = np.linspace(0, 1, 31)
-    for group, color, ls in [("singlet", TEAL, "-"), ("doublet", GOLD, "--")]:
-        values = score.loc[score["scDblFinder.class"] == group, "scDblFinder.score"].values
-        if len(values):
-            perc, _ = np.histogram(values, bins=edges)
-            ax.step(
-                edges,
-                np.r_[perc, 0] * 100 / len(values),
-                where="post",
-                color=color,
-                linestyle=ls,
-                lw=1.8,
-                label=f"{group.capitalize()} ({len(values):,})",
-            )
-    ax.set(xlim=(0, 1), xlabel="scDblFinder score", ylabel=unit.capitalize() + " in bin (% within call)")
-    ax.set_title(("A   " if ncols == 2 else "") + "Doublet classification", loc="left")
-    ax.legend(loc="best")
-    ax.grid(axis="y", lw=0.55, color="#e3ebea")
-    if ncols == 2:
-        ax = axes[0, 1]
+    if not score.empty:
+        ax = axes[0, 0]
+        edges = np.linspace(0, 1, 31)
+        for group, color, ls in [("singlet", TEAL, "-"), ("doublet", GOLD, "--")]:
+            values = score.loc[score["scDblFinder.class"] == group, "scDblFinder.score"].values
+            if len(values):
+                perc, _ = np.histogram(values, bins=edges)
+                ax.step(edges, np.r_[perc, 0] * 100 / len(values), where="post", color=color,
+                        linestyle=ls, lw=1.8, label=f"{group.capitalize()} ({len(values):,})")
+        ax.set(xlim=(0, 1), xlabel="scDblFinder score", ylabel=unit.capitalize() + " in bin (% within call)")
+        ax.set_title(("A   " if ncols == 2 else "") + "Doublet classification", loc="left")
+        ax.legend(loc="best")
+        ax.grid(axis="y", lw=0.55, color="#e3ebea")
+    if not screened.empty:
+        ax = axes[0, -1]
         names = {
             "cell": "Cell",
             "damaged_cell": "Damage flag",
@@ -239,7 +280,7 @@ def plot_screen(qc, stem, unit="cells", count_unit="UMIs"):
             xlabel=("RNA molecules (UMIs)" if count_unit == "UMIs" else "RNA " + count_unit),
             ylabel="Nuclear fraction",
         )
-        ax.set_title("B   DropletQC calls in singlets", loc="left")
+        ax.set_title(("B   " if ncols == 2 else "") + "DropletQC calls", loc="left")
         ax.legend(
             loc="best",
             fontsize=8,
@@ -250,7 +291,7 @@ def plot_screen(qc, stem, unit="cells", count_unit="UMIs"):
             edgecolor="none",
         )
     save(fig, str(stem))
-    return ncols == 2
+    return not screened.empty
 
 
 def scatter_embedding(ax, cell, group_col, order, ids):
