@@ -1,0 +1,27 @@
+# Local environments, analysis inputs and generated outputs
+.DS_Store
+__pycache__/
+*.py[cod]
+.env
+.env.*
+.venv/
+.Rhistory
+.RData
+.Rproj.user/
+data/
+inputs/
+outputs/
+results/
+scratch/
+*.h5
+*.h5ad
+*.h5mu
+*.rds
+*.RDS
+*.mtx
+*.mtx.gz
+*.fastq*
+*.bam
+*.cram
+*.tar*
+*.zip
